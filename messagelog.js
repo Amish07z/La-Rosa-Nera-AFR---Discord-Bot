@@ -1,5 +1,6 @@
 // Super uitgebreide logs in het message-logs kanaal (config.channels.messageLogs):
-// verwijderde / bewerkte / vastgepinde berichten, bulk-deletes (met transcript), reacties, voice, leden, bans.
+// verwijderde / bewerkte / vastgepinde berichten, bulk-deletes (met transcript), reacties, voice (alleen acties van anderen), leden, bans,
+// en wijzigingen aan de serverinstellingen (naam, icoon, banner, rollen, kanalen, emoji's) inclusief wie het deed.
 //
 // Hoe verwijderde berichten toch te zien zijn: de bot bewaart elk bericht in een cache (ook op schijf, dus het
 // overleeft herstarts/deploys). Bij verwijderen wordt de inhoud uit de cache gehaald, de audit log geraadpleegd
@@ -8,8 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const {
   Events, EmbedBuilder, AttachmentBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
-  AuditLogEvent, PermissionFlagsBits, PermissionsBitField, ChannelType, OverwriteType,
-  GuildVerificationLevel, GuildExplicitContentFilter, GuildDefaultMessageNotifications,
+  AuditLogEvent, PermissionFlagsBits,
 } = require('discord.js');
 const config = require('./config');
 
@@ -22,13 +22,11 @@ const DEFAULTS = {
   ignoredUsers: [],         // user-ID's
   saveAttachments: true,    // bijlagen van verwijderde berichten opnieuw uploaden
   cacheSize: 5000,          // aantal berichten in de cache
-  ghostPingMaxAgeMin: 60,   // ghost ping alleen melden als het bericht jonger was dan dit aantal minuten
   events: {
     create: false,          // ELK nieuw bericht loggen (erg druk, standaard uit)
     delete: true, bulkDelete: true, edit: true, pin: true,
-    reactions: true, voice: true, members: true, bans: true,
-    ghostPing: true,        // 👻 Ghost Ping!-melding (bericht met ping verwijderd/bewerkt zodat de ping weg is)
-    server: true,           // server-wijzigingen: naam/icoon, kanalen, rollen, emoji's, uitnodigingen, webhooks, ...
+    reactions: true, voice: true, members: true, bans: true, // voice = alleen server-mute/deaf, slepen, disconnecten door een ander
+    server: true,           // serverinstellingen: naam, icoon, banner, rollen, kanalen, emoji's & stickers + wie het deed
   },
 };
 const opts = () => {
@@ -40,7 +38,7 @@ const COLORS = {
   // Thema La Rosa Nera: alleen rood- en zwarttinten
   delete: 0xd1121f, bulk: 0x6b0f14, edit: 0x9b2335, create: 0x8b0f18, pin: 0x5c1a22,
   reactAdd: 0xb5485d, reactRemove: 0x3a3a3a, voice: 0x7a1d2a, join: 0xa3111b, leave: 0x2a0a0e, ban: 0xe0102a, member: 0x4a1a1f,
-  ghost: 0x8b0f18, server: 0x7a1d2a,
+  server: 0x7a1d2a,
 };
 
 // ---------- helpers ----------
@@ -52,9 +50,6 @@ const fullTs = (ms) => `${ts(ms, 'F')} (${ts(ms, 'R')})`;
 const snowflakeTime = (id) => Number((BigInt(id) >> 22n) + 1420070400000n);
 const fmtSize = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 const userLine = (u) => (u ? `<@${u.id}> (\`${u.tag || u.username || u.id}\`)\nID: \`${u.id}\`` : 'Onbekend');
-// Alle logs gaan naar het logs-kanaal (config.channels.logs). Wil je ze apart? Vul channels.messageLogs in.
-const logChannelId = () => config.channels.messageLogs || config.channels.logs;
-const ghostChannelId = () => config.channels.ghostping || logChannelId();
 const jump = (guildId, channelId, messageId) => `https://discord.com/channels/${guildId}/${channelId}/${messageId}`;
 
 function fitEmbed(e) {
@@ -146,23 +141,22 @@ function snap(m, prev) {
 }
 
 // ---------- versturen ----------
-const chCache = new Map();
-async function send(client, payload, id = logChannelId()) {
+let logCh = null;
+async function send(client, payload) {
+  const id = config.channels.messageLogs;
   if (!id) return null;
   try {
-    let ch = chCache.get(id);
-    if (!ch) { ch = await client.channels.fetch(id); chCache.set(id, ch); }
-    return await ch.send({ allowedMentions: { parse: [] }, ...payload });
+    if (!logCh || logCh.id !== id) logCh = await client.channels.fetch(id);
+    return await logCh.send({ allowedMentions: { parse: [] }, ...payload });
   } catch (e) {
-    chCache.delete(id);
-    console.error('Log versturen mislukt (bestaat het kanaal en mag de bot er schrijven?):', e.message);
+    console.error('Message-log versturen mislukt (bestaat het kanaal en mag de bot er schrijven?):', e.message);
     return null;
   }
 }
 
 function skip(client, channel, channelId, user) {
   const o = opts();
-  if (channelId === logChannelId() || channelId === ghostChannelId()) return true;
+  if (channelId === config.channels.messageLogs) return true;
   if (user) {
     if (user.id === client.user.id) return true;
     if (o.ignoreBots && user.bot) return true;
@@ -184,12 +178,33 @@ async function findAudit(guild, type, match, maxAge = 15000) {
   for (let n = 0; n < 3; n++) {
     await sleep(n === 0 ? 700 : 900);
     try {
-      const many = Array.isArray(type);
-      const logs = await guild.fetchAuditLogs(many ? { limit: 20 } : { type, limit: 10 });
-      const e = logs.entries.find((x) => (!many || type.includes(x.action)) && !seenEntries.has(x.id) && Date.now() - x.createdTimestamp < maxAge && match(x));
+      const logs = await guild.fetchAuditLogs({ type, limit: 10 });
+      const e = logs.entries.find((x) => !seenEntries.has(x.id) && Date.now() - x.createdTimestamp < maxAge && match(x));
       if (e) {
         seenEntries.add(e.id);
         if (seenEntries.size > 500) seenEntries.delete(seenEntries.values().next().value);
+        return e;
+      }
+    } catch { return null; }
+  }
+  return null;
+}
+
+// Audit log voor slepen / disconnecten (Discord telt meerdere acties door in dezelfde entry)
+const voiceCounts = new Map();
+async function findVoiceAudit(guild, type) {
+  if (!canAudit(guild)) return null;
+  for (let k = 0; k < 2; k++) {
+    await sleep(k === 0 ? 700 : 900);
+    try {
+      const logs = await guild.fetchAuditLogs({ type, limit: 5 });
+      for (const e of logs.entries.values()) {
+        const count = Number(e.extra?.count) || 1;
+        const prev = voiceCounts.get(e.id);
+        const fresh = prev === undefined ? Date.now() - e.createdTimestamp < 10000 : count > prev;
+        if (!fresh) continue;
+        voiceCounts.set(e.id, count);
+        if (voiceCounts.size > 200) voiceCounts.delete(voiceCounts.keys().next().value);
         return e;
       }
     } catch { return null; }
@@ -259,27 +274,6 @@ function extraFields(guildId, s) {
   const links = [...new Set((s.content || '').match(LINK_RE) || [])];
   if (links.length) f.push({ name: '🔗 Links', value: cut(links.slice(0, 6).join('\n'), 600), inline: false });
   return f;
-}
-
-// ---------- ghost ping ----------
-// Geeft de lijst met gepingde mensen/rollen terug (de auteur zelf en bots tellen niet mee)
-function ghostTargets(client, mn, authorId) {
-  const parts = [];
-  const users = (mn?.u || []).filter((id) => id !== authorId && !client.users.cache.get(id)?.bot);
-  if (users.length) parts.push(users.map((id) => `<@${id}>`).join(' '));
-  if (mn?.r?.length) parts.push(mn.r.map((id) => `<@&${id}>`).join(' '));
-  if (mn?.e) parts.push('@everyone/@here');
-  return parts;
-}
-function ghostEmbed(s, parts, channelId, extra = []) {
-  return new EmbedBuilder().setColor(COLORS.ghost).setTitle(extra.length ? '👻 Ghost Ping! (bericht bewerkt)' : '👻 Ghost Ping!')
-    .setDescription([
-      `**Door:** <@${s.au.id}> (\`${s.au.tag}\`)`,
-      `**Gepingd:** ${cut(parts.join(' '), 900)}`,
-      `**Bericht:** ${cut(s.content || '*(geen tekst)*', 900)}`,
-    ].join('\n'))
-    .addFields({ name: 'Kanaal', value: `<#${channelId}>` }, ...extra)
-    .setThumbnail(s.au.av || null).setFooter({ text: `${config.footerText} • Anti-Ghostping` }).setTimestamp();
 }
 
 // ---------- events ----------
@@ -359,15 +353,6 @@ function init(client) {
     if (s?.au?.av) e.setThumbnail(s.au.av);
     e.setFooter({ text: `Bericht-ID: ${m.id}${s?.au ? ` • User-ID: ${s.au.id}` : ''} • ${config.footerText}` }).setTimestamp();
     await send(client, { embeds: [fitEmbed(e)], files: saved.map((x) => x.att) });
-
-    // 👻 Ghost ping: bericht met een ping door de auteur zelf verwijderd (niet door een mod)
-    const o = opts();
-    if (o.events.ghostPing && s?.au && !s.au.bot && !s.au.wh && (!executor || executor.id === s.au.id)) {
-      const parts = ghostTargets(client, s.mn, s.au.id);
-      if (parts.length && Date.now() - created < o.ghostPingMaxAgeMin * 60000) {
-        await send(client, { embeds: [ghostEmbed(s, parts, channelId)] }, ghostChannelId());
-      }
-    }
   }));
 
   // ----- veel berichten tegelijk verwijderd (purge / /clear) -----
@@ -426,20 +411,6 @@ function init(client) {
     if (contentChanged && prev) next.h = [...prev.h, { c: cut(prev.content, 1500), t: m.editedTimestamp || Date.now() }].slice(-5);
     remember(next);
     if (skip(client, m.channel, m.channelId, m.author)) return;
-
-    // 👻 Ghost ping via bewerken: de ping uit het bericht gehaald
-    if (o.events.ghostPing && prev && !m.author.bot && Date.now() - prev.t < o.ghostPingMaxAgeMin * 60000) {
-      const gone = {
-        u: (prev.mn?.u || []).filter((id) => !(next.mn?.u || []).includes(id)),
-        r: (prev.mn?.r || []).filter((id) => !(next.mn?.r || []).includes(id)),
-        e: !!prev.mn?.e && !next.mn?.e,
-      };
-      const parts = ghostTargets(client, gone, m.author.id);
-      if (parts.length) {
-        const before = { ...prev, au: next.au || prev.au };
-        await send(client, { embeds: [ghostEmbed(before, parts, m.channelId, [{ name: 'Na bewerking', value: cut(m.content || '*(leeg)*', 900) }])] }, ghostChannelId());
-      }
-    }
 
     // Vastgepind / losgemaakt
     if (pinChanged && o.events.pin) {
@@ -532,73 +503,49 @@ function init(client) {
     await send(client, { embeds: [e], components: [linkRow(jump(msg.guildId, msg.channelId, msg.id))] });
   }));
 
-  // ----- voice: ALLEEN als iemand ANDERS iemand mute/deaft/verplaatst/loskoppelt -----
-  // Jezelf muten, deafen, joinen of leaven wordt bewust NIET gelogd.
-  const recentVoiceAudit = new Map(); // audit-actie -> wanneer Discord voor het laatst zo'n entry maakte
-  on(client, Events.GuildAuditLogEntryCreate, (entry, guild) => {
-    if (!guildOk(guild)) return;
-    if (entry.action === AuditLogEvent.MemberMove || entry.action === AuditLogEvent.MemberDisconnect) recentVoiceAudit.set(entry.action, Date.now());
-  });
-  const auditCache = new Map(); // actie -> { at, p }: gedeelde audit-fetch zodat meerdere mensen tegelijk maar 1 API-call kosten
-  const recentEntries = (guild, type) => {
-    const c = auditCache.get(type);
-    if (c && Date.now() - c.at < 1500) return c.p;
-    const p = guild.fetchAuditLogs({ type, limit: 10 }).then((l) => [...l.entries.values()]).catch(() => []);
-    auditCache.set(type, { at: Date.now(), p });
-    return p;
-  };
-  const credits = new Map(); // audit-entry-ID -> { seen, credit, t }
-  // Wie heeft iemand verplaatst/losgekoppeld? Discord geeft in het audit log alleen een AANTAL, geen namen:
-  // elke verplaatsing/loskoppeling "verbruikt" 1 punt van een recente audit-entry van iemand anders.
-  async function findCounted(guild, type, channelId) {
-    if (!canAudit(guild)) return null;
-    const hot = Date.now() - (recentVoiceAudit.get(type) || 0) < 30000;
-    for (let n = 0; n < (hot ? 2 : 1); n++) {
-      await sleep(n === 0 ? 900 : 1100);
-      for (const e of await recentEntries(guild, type)) {
-        if (channelId && e.extra?.channel?.id !== channelId) continue;
-        const count = Number(e.extra?.count) || 1;
-        let st = credits.get(e.id);
-        if (!st) { st = { seen: count, credit: Date.now() - e.createdTimestamp < 15000 ? count : 0, t: Date.now() }; credits.set(e.id, st); if (credits.size > 200) credits.delete(credits.keys().next().value); }
-        else if (count > st.seen) { st.credit += count - st.seen; st.seen = count; st.t = Date.now(); }
-        if (st.credit > 0 && Date.now() - st.t < 20000) { st.credit--; return e.executor || null; }
-      }
-    }
-    return null;
-  }
-
+  // ----- voice: ALLEEN acties van een ANDER (server-mute/deaf, slepen, disconnecten) -----
+  // Zelf joinen, leaven, wisselen, mute/deaf, stream of camera wordt bewust NIET gelogd.
   on(client, Events.VoiceStateUpdate, safe('voice', async (o, n) => {
     if (!opts().events.voice || !guildOk(n.guild) || !n.member) return;
     const u = n.member.user;
     if (u.id === client.user.id || (u.bot && opts().ignoreBots) || opts().ignoredUsers.includes(u.id)) return;
-    const guild = n.guild;
-    const out = []; // { title, text, by }
 
-    // 1) server-mute / server-deaf: kan alleen door iemand anders
-    const sm = !!o.serverMute !== !!n.serverMute, sd = !!o.serverDeaf !== !!n.serverDeaf;
+    const lines = [];
+    const fields = [{ name: 'Gebruiker', value: userLine(u), inline: true }];
+    let title = null, color = COLORS.voice;
+    const doers = [];
+
+    // 1) Server-mute / server-deaf: dit kan alleen door een ander gezet zijn
+    const sm = !!o.serverMute !== !!n.serverMute;
+    const sd = !!o.serverDeaf !== !!n.serverDeaf;
+    if (sm) lines.push(n.serverMute ? '🔇 Server-gemute' : '🔊 Server-mute opgeheven');
+    if (sd) lines.push(n.serverDeaf ? '🔕 Server-gedeafend' : '🔔 Server-deaf opgeheven');
     if (sm || sd) {
-      const entry = await findAudit(guild, AuditLogEvent.MemberUpdate, (x) => x.targetId === u.id && x.changes?.some((c) => c.key === 'mute' || c.key === 'deaf'), 10000);
-      const where = `In: <#${n.channelId || o.channelId}>`;
-      if (sm) out.push({ title: n.serverMute ? '🔇 Server-mute gegeven' : '🔈 Server-mute opgeheven', text: where, by: entry?.executor || null, unknown: !entry });
-      if (sd) out.push({ title: n.serverDeaf ? '🔕 Server-deaf gegeven' : '🔔 Server-deaf opgeheven', text: where, by: entry?.executor || null, unknown: !entry });
+      title = sm && sd ? '🎙️ Voice-rechten aangepast' : sm ? (n.serverMute ? '🔇 Lid server-gemute' : '🔊 Server-mute opgeheven') : (n.serverDeaf ? '🔕 Lid server-gedeafend' : '🔔 Server-deaf opgeheven');
+      color = COLORS.voice;
+      const au = await findAudit(n.guild, AuditLogEvent.MemberUpdate, (x) => x.targetId === u.id && x.changes?.some((c) => c.key === 'mute' || c.key === 'deaf'), 10000);
+      if (au?.executor && au.executor.id !== u.id) doers.push(au.executor);
+      lines.push(`In: ${n.channelId ? `<#${n.channelId}>` : '*niet in voice*'}`);
     }
-    // 2) door een ander verplaatst / losgekoppeld (zelf wisselen of leaven wordt niet gelogd)
-    if (o.channelId && o.channelId !== n.channelId) {
-      const by = await findCounted(guild, n.channelId ? AuditLogEvent.MemberMove : AuditLogEvent.MemberDisconnect, n.channelId || null);
-      if (by && by.id !== u.id) {
-        out.push(n.channelId
-          ? { title: '🔀 Verplaatst door een ander', text: `<#${o.channelId}> ➜ <#${n.channelId}>`, by }
-          : { title: '🔌 Losgekoppeld door een ander', text: `Uit: <#${o.channelId}>`, by });
+
+    // 2) Verplaatst of eruit gegooid: alleen loggen als het audit log bewijst dat iemand anders het deed
+    if (o.channelId !== n.channelId && o.channelId) {
+      const moved = !!n.channelId;
+      const au = await findVoiceAudit(n.guild, moved ? AuditLogEvent.MemberMove : AuditLogEvent.MemberDisconnect);
+      if (au?.executor && au.executor.id !== u.id) {
+        doers.push(au.executor);
+        if (!title) { title = moved ? '🧲 Lid versleept' : '⛔ Lid uit voice gegooid'; color = moved ? COLORS.voice : COLORS.leave; }
+        else lines.push(moved ? '🧲 Ook versleept' : '⛔ Ook losgekoppeld');
+        lines.push(moved ? `<#${o.channelId}> ➜ <#${n.channelId}>` : `Was in: <#${o.channelId}>`);
       }
     }
-    for (const r of out) {
-      const e = new EmbedBuilder().setColor(COLORS.voice).setTitle(r.title).setDescription(r.text)
-        .addFields(
-          { name: 'Gebruiker', value: userLine(u), inline: true },
-          { name: 'Gedaan door', value: r.by ? userLine(r.by) : 'Onbekend', inline: true },
-        ).setThumbnail(u.displayAvatarURL()).setFooter({ text: `User-ID: ${u.id} • ${config.footerText}` }).setTimestamp();
-      await send(client, { embeds: [e] });
-    }
+
+    if (!title) return; // niets wat een ander deed -> niet loggen
+    if (doers.length) fields.push({ name: 'Door', value: userLine(doers[0]), inline: true });
+    else fields.push({ name: 'Door', value: canAudit(n.guild) ? 'Onbekend' : 'Onbekend (bot mist **Audit log bekijken**)', inline: true });
+    const e = new EmbedBuilder().setColor(color).setTitle(title).setDescription(lines.join('\n'))
+      .addFields(fields).setThumbnail(u.displayAvatarURL()).setFooter({ text: `User-ID: ${u.id} • ${config.footerText}` }).setTimestamp();
+    await send(client, { embeds: [e] });
   }));
 
   // ----- leden: join / leave / bijnaam / rollen / timeout -----
@@ -644,7 +591,6 @@ function init(client) {
       fields.push({ name: '🔇 Timeout', value: until && until > Date.now() ? `Tot ${fullTs(until)}` : 'Opgeheven', inline: false });
     }
     if (o.avatar !== n.avatar) { other = true; fields.push({ name: '🖼️ Server-avatar', value: 'Gewijzigd', inline: false }); }
-    if ((o.premiumSinceTimestamp || 0) !== (n.premiumSinceTimestamp || 0)) { other = true; fields.push({ name: '🚀 Boost', value: n.premiumSinceTimestamp ? 'Boost gestart' : 'Boost gestopt', inline: false }); }
     if (!fields.length) return;
 
     const entry = await findAudit(n.guild, roleChange && !other ? AuditLogEvent.MemberRoleUpdate : AuditLogEvent.MemberUpdate, (x) => x.targetId === n.id, 10000)
@@ -675,269 +621,225 @@ function init(client) {
   on(client, Events.GuildBanAdd, banLog(true));
   on(client, Events.GuildBanRemove, banLog(false));
 
-  // ----- zorg dat alle leden in de cache zitten (anders zie je rolwijzigingen van "onbekende" leden niet) -----
-  client.once(Events.ClientReady, async () => {
-    const g = client.guilds.cache.get(config.guildId);
-    if (g) await g.members.fetch().catch((e) => console.error('Leden ophalen voor de logs mislukt:', e.message));
-  });
+  serverLogs(client, { guildOk, safe }); // wijzigingen aan server, rollen, kanalen, emoji's & stickers
 
-  // =====================================================================
-  // SERVER-LOGS: server, kanalen, rollen, emoji's, uitnodigingen, webhooks, threads, automod, gebruikersprofielen
-  // Acties van de bot zelf (tickets, permissie-fix, ...) worden hier niet gemeld.
-  // =====================================================================
-  const server = () => !!opts().events.server && !!logChannelId();
-  const onS = (event, name, fn) => { if (event) on(client, event, safe(name, fn)); };
-  const yn = (b) => (b ? 'Aan' : 'Uit');
-  const nm = (E, x) => (E && E[x]) ?? x;
-  const CH_TYPE = {
-    [ChannelType.GuildText]: 'Tekstkanaal', [ChannelType.GuildVoice]: 'Voicekanaal', [ChannelType.GuildCategory]: 'Categorie',
-    [ChannelType.GuildAnnouncement]: 'Aankondigingskanaal', [ChannelType.GuildStageVoice]: 'Stagekanaal', [ChannelType.GuildForum]: 'Forum',
+  console.log(`✅ Message-logs actief${config.channels.messageLogs ? '' : ' (maar channels.messageLogs is leeg!)'} – ${cache.size} berichten uit cache geladen.`);
+}
+
+// ---------- server-instellingen: server, rollen, kanalen, emoji's & stickers ----------
+// Wie het ook doet (Server beheren, Rollen beheren, Beheerder, ...): alles wat aan de serverinstellingen verandert
+// komt in het logkanaal, met wie het deed (audit log) en wat er precies veranderde (oud ➜ nieuw).
+const PERM_NL = {
+  Administrator: 'Beheerder', ManageGuild: 'Server beheren', ManageRoles: 'Rollen beheren', ManageChannels: 'Kanalen beheren',
+  ManageMessages: 'Berichten beheren', ManageWebhooks: 'Webhooks beheren', ManageNicknames: 'Bijnamen beheren',
+  ManageEvents: 'Evenementen beheren', ManageThreads: 'Threads beheren', ManageGuildExpressions: "Emoji's & stickers beheren",
+  KickMembers: 'Leden kicken', BanMembers: 'Leden bannen', ModerateMembers: 'Leden timeouten', MentionEveryone: '@everyone/@here taggen',
+  ViewAuditLog: 'Audit log bekijken', ViewGuildInsights: 'Serverinzichten bekijken', CreateInstantInvite: 'Uitnodiging maken',
+  ViewChannel: 'Kanalen bekijken', SendMessages: 'Berichten sturen', SendMessagesInThreads: 'Berichten sturen in threads',
+  EmbedLinks: 'Links insluiten', AttachFiles: 'Bestanden bijvoegen', AddReactions: 'Reacties toevoegen', UseExternalEmojis: "Externe emoji's gebruiken",
+  ReadMessageHistory: 'Berichtgeschiedenis lezen', Connect: 'Verbinden (voice)', Speak: 'Spreken', Stream: 'Video/stream', MuteMembers: 'Leden muten',
+  DeafenMembers: 'Leden deafen', MoveMembers: 'Leden verplaatsen', PrioritySpeaker: 'Prioriteitsspreker', ChangeNickname: 'Eigen bijnaam wijzigen',
+};
+const DANGEROUS = new Set(['Administrator', 'ManageGuild', 'ManageRoles', 'ManageChannels', 'ManageWebhooks', 'BanMembers', 'KickMembers', 'MentionEveryone']);
+const permNl = (p) => PERM_NL[p] || p;
+const VERIFY_NL = ['Geen', 'Laag (geverifieerd e-mailadres)', 'Gemiddeld (5+ min op Discord)', 'Hoog (10+ min in de server)', 'Hoogst (geverifieerd telefoonnummer)'];
+const FILTER_NL = ['Uit', 'Alleen leden zonder rol', 'Alle leden'];
+const NOTIF_NL = ['Alle berichten', 'Alleen @mentions'];
+const MFA_NL = ['Uit', '2FA vereist voor moderators'];
+const CHTYPE_NL = { 0: 'Tekstkanaal', 2: 'Spraakkanaal', 4: 'Categorie', 5: 'Aankondigingskanaal', 13: 'Stagekanaal', 15: 'Forumkanaal', 16: 'Mediakanaal' };
+const onOff = (b) => (b ? 'Aan' : 'Uit');
+const chRef = (id) => (id ? `<#${id}>` : '*geen*');
+const arrow = (a, b, n = 400) => `${cut(a ?? '*geen*', n)} ➜ ${cut(b ?? '*geen*', n)}`;
+const hexColor = (c) => (c ? `#${c.toString(16).padStart(6, '0')}` : '*geen*');
+const permList = (arr) => arr.map((p) => `${DANGEROUS.has(p) ? '⚠️ ' : ''}${permNl(p)}`).join(', ');
+
+function guildDiff(o, n) {
+  const f = [];
+  const add = (name, a, b) => f.push({ name, value: arrow(a, b), inline: false });
+  const img = (name, key, urlFn) => {
+    if (o[key] === n[key]) return false;
+    const oldUrl = o[key] ? o[urlFn]({ size: 512, extension: 'png' }) : null;
+    f.push({ name, value: n[key] ? `Nieuwe afbeelding ingesteld${oldUrl ? ` • [oude versie](${oldUrl})` : ''}` : 'Afbeelding verwijderd', inline: false });
+    return true;
   };
-  const chType = (c) => CH_TYPE[c.type] || 'Kanaal';
-  const FLAGS = Object.keys(PermissionsBitField.Flags);
-  const permDiff = (a, b) => ({ added: FLAGS.filter((p) => b.has(p, false) && !a.has(p, false)), removed: FLAGS.filter((p) => a.has(p, false) && !b.has(p, false)) });
-  const fmtPerms = (l) => cut(l.map((p) => `\`${p}\``).join(' '), 1000);
-  const same = (a, b) => (a ?? null) === (b ?? null);
-  const hexOf = (n) => `#${Number(n || 0).toString(16).padStart(6, '0')}`;
+  if (o.name !== n.name) add('📛 Servernaam', `**${o.name}**`, `**${n.name}**`);
+  const iconNew = img('🖼️ Server-icoon (profielfoto)', 'icon', 'iconURL');
+  const bannerNew = img('🎴 Server-banner', 'banner', 'bannerURL');
+  img('🌄 Uitnodigingsachtergrond', 'splash', 'splashURL');
+  img('🔎 Discovery-achtergrond', 'discoverySplash', 'discoverySplashURL');
+  if (o.description !== n.description) add('📝 Serverbeschrijving', o.description, n.description);
+  if (o.vanityURLCode !== n.vanityURLCode) add('🔗 Vanity-URL', o.vanityURLCode && `discord.gg/${o.vanityURLCode}`, n.vanityURLCode && `discord.gg/${n.vanityURLCode}`);
+  if (o.ownerId !== n.ownerId) add('👑 Eigenaar', `<@${o.ownerId}>`, `<@${n.ownerId}>`);
+  if (o.verificationLevel !== n.verificationLevel) add('🛡️ Verificatieniveau', VERIFY_NL[o.verificationLevel], VERIFY_NL[n.verificationLevel]);
+  if (o.explicitContentFilter !== n.explicitContentFilter) add('🔞 Expliciete-inhoudfilter', FILTER_NL[o.explicitContentFilter], FILTER_NL[n.explicitContentFilter]);
+  if (o.defaultMessageNotifications !== n.defaultMessageNotifications) add('🔔 Standaard meldingen', NOTIF_NL[o.defaultMessageNotifications], NOTIF_NL[n.defaultMessageNotifications]);
+  if (o.mfaLevel !== n.mfaLevel) add('🔐 2FA-vereiste', MFA_NL[o.mfaLevel], MFA_NL[n.mfaLevel]);
+  if (o.afkChannelId !== n.afkChannelId) add('💤 AFK-kanaal', chRef(o.afkChannelId), chRef(n.afkChannelId));
+  if (o.afkTimeout !== n.afkTimeout) add('⏲️ AFK-timeout', `${o.afkTimeout / 60} min`, `${n.afkTimeout / 60} min`);
+  if (o.systemChannelId !== n.systemChannelId) add('📣 Systeemberichten-kanaal', chRef(o.systemChannelId), chRef(n.systemChannelId));
+  if (o.rulesChannelId !== n.rulesChannelId) add('📜 Regelskanaal', chRef(o.rulesChannelId), chRef(n.rulesChannelId));
+  if (o.publicUpdatesChannelId !== n.publicUpdatesChannelId) add('📰 Community-updateskanaal', chRef(o.publicUpdatesChannelId), chRef(n.publicUpdatesChannelId));
+  if (o.preferredLocale !== n.preferredLocale) add('🌍 Taal van de server', o.preferredLocale, n.preferredLocale);
+  if (o.premiumProgressBarEnabled !== n.premiumProgressBarEnabled) add('🚀 Boost-voortgangsbalk', onOff(o.premiumProgressBarEnabled), onOff(n.premiumProgressBarEnabled));
+  const featAdded = n.features.filter((x) => !o.features.includes(x));
+  const featRemoved = o.features.filter((x) => !n.features.includes(x));
+  if (featAdded.length) f.push({ name: '✨ Server-functies erbij', value: cut(featAdded.join(', '), 900), inline: false });
+  if (featRemoved.length) f.push({ name: '✨ Server-functies weg', value: cut(featRemoved.join(', '), 900), inline: false });
+  return { f, iconNew, bannerNew };
+}
 
-  // Standaard server-log: optioneel met audit-log (wie deed het?). o = { title, color, description, fields, thumb, image, audit: [type|types, matchFn] }
-  async function slog(guild, o) {
-    let entry = null;
-    if (o.audit) entry = await findAudit(guild, o.audit[0], o.audit[1], 12000);
-    if (entry?.executor?.id === client.user.id) return; // door de bot zelf
-    const f = [...(o.fields || [])];
-    if (o.audit) f.push({ name: 'Door', value: entry?.executor ? userLine(entry.executor) : (canAudit(guild) ? 'Onbekend' : 'Onbekend (bot mist **Audit log bekijken**)'), inline: true });
-    if (entry?.reason) f.push({ name: 'Reden', value: cut(entry.reason, 500), inline: false });
-    const e = new EmbedBuilder().setColor(o.color ?? COLORS.server).setTitle(o.title);
-    if (o.description) e.setDescription(cut(o.description, 3500));
-    if (f.length) e.addFields(f.slice(0, 25));
-    if (o.thumb) e.setThumbnail(o.thumb);
-    if (o.image) e.setImage(o.image);
-    e.setFooter({ text: `${o.footerId ? `${o.footerId} • ` : ''}${config.footerText}` }).setTimestamp();
-    await send(client, { embeds: [fitEmbed(e)] });
+function overwriteDiff(o, n) {
+  const lines = [];
+  const who = (ov) => (ov.type === 0 || ov.type === 'role' ? `<@&${ov.id}>` : `<@${ov.id}>`);
+  for (const [id, ov] of n.permissionOverwrites.cache) {
+    const old = o.permissionOverwrites.cache.get(id);
+    if (!old) { lines.push(`➕ ${who(ov)} toegevoegd`); continue; }
+    if (old.allow.bitfield === ov.allow.bitfield && old.deny.bitfield === ov.deny.bitfield) continue;
+    const parts = [];
+    const aOn = old.allow.missing(ov.allow), aOff = ov.allow.missing(old.allow);
+    const dOn = old.deny.missing(ov.deny), dOff = ov.deny.missing(old.deny);
+    if (aOn.length) parts.push(`✅ toegestaan: ${permList(aOn)}`);
+    if (dOn.length) parts.push(`⛔ geweigerd: ${permList(dOn)}`);
+    if (aOff.length || dOff.length) parts.push(`↩️ teruggezet naar neutraal: ${permList([...aOff, ...dOff])}`);
+    lines.push(`✏️ ${who(ov)}\n${parts.map((p) => `> ${p}`).join('\n')}`);
   }
-  const changes = () => {
-    const f = [];
-    const chg = (name, a, b, fmt = (x) => (x === null || x === undefined || x === '' ? '*geen*' : String(x))) => { if (!same(a, b)) f.push({ name, value: cut(`${fmt(a)} ➜ ${fmt(b)}`, 1000), inline: false }); };
-    return { f, chg };
-  };
-  const imgField = (name, oUrl, nUrl) => ({ name, value: `${oUrl ? `[oud](${oUrl})` : '*geen*'} ➜ ${nUrl ? `[nieuw](${nUrl})` : '*verwijderd*'}`, inline: false });
+  for (const [id, ov] of o.permissionOverwrites.cache) if (!n.permissionOverwrites.cache.has(id)) lines.push(`➖ ${who(ov)} verwijderd`);
+  return lines;
+}
 
-  // ----- server zelf: naam, icoon, banner, instellingen -----
-  onS(Events.GuildUpdate, 'guild-update', async (o, n) => {
-    if (!server() || !guildOk(n)) return;
-    const { f, chg } = changes();
-    const ch = (id) => (id ? `<#${id}>` : '*geen*');
-    chg('📛 Servernaam', o.name, n.name);
-    chg('📝 Beschrijving', o.description, n.description);
-    chg('🔗 Vanity-URL', o.vanityURLCode, n.vanityURLCode);
-    chg('👑 Eigenaar', o.ownerId, n.ownerId, (x) => `<@${x}>`);
-    chg('🛡️ Verificatieniveau', o.verificationLevel, n.verificationLevel, (x) => String(nm(GuildVerificationLevel, x)));
-    chg('🧹 Inhoudsfilter', o.explicitContentFilter, n.explicitContentFilter, (x) => String(nm(GuildExplicitContentFilter, x)));
-    chg('🔔 Standaard meldingen', o.defaultMessageNotifications, n.defaultMessageNotifications, (x) => String(nm(GuildDefaultMessageNotifications, x)));
-    chg('💤 AFK-kanaal', o.afkChannelId, n.afkChannelId, ch);
-    chg('⏲️ AFK-timeout', o.afkTimeout, n.afkTimeout, (x) => `${x}s`);
-    chg('💬 Systeemkanaal', o.systemChannelId, n.systemChannelId, ch);
-    chg('📜 Regels-kanaal', o.rulesChannelId, n.rulesChannelId, ch);
-    chg('📢 Updates-kanaal', o.publicUpdatesChannelId, n.publicUpdatesChannelId, ch);
-    chg('🌍 Taal', o.preferredLocale, n.preferredLocale);
-    chg('🚀 Boost-voortgangsbalk', o.premiumProgressBarEnabled, n.premiumProgressBarEnabled, yn);
-    chg('🔐 2FA-eis', o.mfaLevel, n.mfaLevel, (x) => (x ? 'Aan' : 'Uit'));
-    const addF = n.features.filter((x) => !o.features.includes(x)), remF = o.features.filter((x) => !n.features.includes(x));
-    if (addF.length) f.push({ name: '✨ Functies erbij', value: cut(addF.map((x) => `\`${x}\``).join(' '), 1000), inline: false });
-    if (remF.length) f.push({ name: '✨ Functies weg', value: cut(remF.map((x) => `\`${x}\``).join(' '), 1000), inline: false });
-    let thumb = null, image = null;
-    if (o.icon !== n.icon) { f.push(imgField('🖼️ Servericoon (profielfoto)', o.iconURL({ size: 512 }), n.iconURL({ size: 512 }))); thumb = n.iconURL({ size: 256 }); }
-    if (o.banner !== n.banner) { f.push(imgField('🏞️ Serverbanner', o.bannerURL({ size: 1024 }), n.bannerURL({ size: 1024 }))); image = n.bannerURL({ size: 1024 }); }
-    if (o.splash !== n.splash) { f.push(imgField('🌄 Uitnodigingsachtergrond', o.splashURL({ size: 1024 }), n.splashURL({ size: 1024 }))); image = image || n.splashURL({ size: 1024 }); }
-    if (!f.length) return; // bv. alleen boost-aantal veranderd
-    await slog(n, { title: '⚙️ Server gewijzigd', description: `Instellingen van **${n.name}** zijn aangepast.`, fields: f, thumb: thumb || n.iconURL({ size: 256 }), image, audit: [AuditLogEvent.GuildUpdate, () => true] });
-  });
+function serverLogs(client, { guildOk, safe }) {
+  const enabled = (g) => opts().events.server && guildOk(g);
+  const ticketCats = new Set([config.ticketCategoryId, ...(config.ticketTypes || []).map((t) => t.categoryId)].filter(Boolean));
+  // ticketkanalen komen en gaan de hele dag: die loggen we niet (anders is het logkanaal één grote ticket-spam)
+  const chSkip = (ch) => !ch.guild || !enabled(ch.guild) || ticketCats.has(ch.parentId) || skip(client, ch, ch.id, null);
 
-  // ----- kanalen -----
-  onS(Events.ChannelCreate, 'channel-create', async (c) => {
-    if (!server() || !guildOk(c.guildId) || c.isThread?.()) return;
-    await slog(c.guild, {
-      title: `📁 ${chType(c)} aangemaakt`, color: COLORS.join, description: `<#${c.id}> (\`${c.name}\`)`,
-      fields: [{ name: 'Categorie', value: c.parent?.name || '*geen*', inline: true }, { name: 'ID', value: `\`${c.id}\``, inline: true }],
-      audit: [AuditLogEvent.ChannelCreate, (x) => x.targetId === c.id],
-    });
+  const doer = (entry, guild) => ({
+    name: 'Door',
+    value: entry?.executor
+      ? `${userLine(entry.executor)}${entry.executor.id === client.user.id ? ' *(bot)*' : ''}`
+      : (canAudit(guild) ? 'Onbekend' : 'Onbekend (bot mist **Audit log bekijken**)'),
+    inline: true,
   });
-  onS(Events.ChannelDelete, 'channel-delete', async (c) => {
-    if (!server() || !guildOk(c.guildId) || c.isThread?.()) return;
-    await slog(c.guild, {
-      title: `🗑️ ${chType(c)} verwijderd`, color: COLORS.delete, description: `**#${c.name}**`,
-      fields: [{ name: 'Categorie', value: c.parent?.name || '*geen*', inline: true }, { name: 'ID', value: `\`${c.id}\``, inline: true }],
-      audit: [AuditLogEvent.ChannelDelete, (x) => x.targetId === c.id],
+  const reason = (entry) => (entry?.reason ? [{ name: 'Reden', value: cut(entry.reason, 500), inline: false }] : []);
+  const post = (guild, color, title, desc, fields, entry, extra = (e) => e) =>
+    send(client, { embeds: [fitEmbed(extra(new EmbedBuilder().setColor(color).setTitle(title).setDescription(desc)
+      .addFields(...fields, doer(entry, guild), ...reason(entry))
+      .setFooter({ text: `Server-ID: ${guild.id} • ${config.footerText}` }).setTimestamp()))] });
+
+  // ----- server zelf: naam, icoon, banner, beschrijving, verificatie, kanalen, ... -----
+  on(client, Events.GuildUpdate, safe('guild', async (o, n) => {
+    if (!enabled(n)) return;
+    const { f, iconNew, bannerNew } = guildDiff(o, n);
+    if (!f.length) return;
+    const entry = await findAudit(n, AuditLogEvent.GuildUpdate, () => true, 10000);
+    await post(n, COLORS.server, '⚙️ Serverinstellingen gewijzigd', `De instellingen van **${n.name}** zijn aangepast.`, f, entry, (e) => {
+      if (n.iconURL()) e.setThumbnail(n.iconURL({ size: 256 }));
+      if (bannerNew && n.bannerURL()) e.setImage(n.bannerURL({ size: 1024 }));
+      return e;
     });
-  });
-  function overwriteDiff(o, n) {
-    const lines = [];
-    const a = o.permissionOverwrites?.cache, b = n.permissionOverwrites?.cache;
-    if (!a || !b) return lines;
-    for (const id of new Set([...a.keys(), ...b.keys()])) {
-      const x = a.get(id), y = b.get(id);
-      const who = (y || x).type === OverwriteType.Role ? (id === n.guild.id ? '@everyone' : `<@&${id}>`) : `<@${id}>`;
-      if (!x) { lines.push(`➕ Rechten-overwrite toegevoegd voor ${who}`); continue; }
-      if (!y) { lines.push(`➖ Rechten-overwrite verwijderd voor ${who}`); continue; }
-      if (x.allow.bitfield === y.allow.bitfield && x.deny.bitfield === y.deny.bitfield) continue;
-      const st = (ow, p) => (ow.allow.has(p, false) ? '✅' : ow.deny.has(p, false) ? '❌' : '⬜');
-      const d = FLAGS.filter((p) => st(x, p) !== st(y, p)).slice(0, 8).map((p) => `\`${p}\` ${st(x, p)}➜${st(y, p)}`);
-      lines.push(`🔧 ${who}: ${d.join(', ')}`);
-    }
-    return lines.slice(0, 12);
-  }
-  onS(Events.ChannelUpdate, 'channel-update', async (o, n) => {
-    if (!server() || !guildOk(n.guildId) || n.isThread?.()) return;
-    const { f, chg } = changes();
-    chg('📛 Naam', o.name, n.name);
-    chg('💬 Onderwerp', o.topic, n.topic);
-    chg('📂 Categorie', o.parent?.name, n.parent?.name);
-    chg('🔞 NSFW', o.nsfw, n.nsfw, yn);
-    chg('🐌 Slowmode', o.rateLimitPerUser || 0, n.rateLimitPerUser || 0, (x) => `${x}s`);
-    chg('🎚️ Bitrate', o.bitrate, n.bitrate, (x) => `${Math.round(x / 1000)} kbps`);
-    chg('👥 Gebruikerslimiet', o.userLimit, n.userLimit, (x) => (x ? String(x) : 'onbeperkt'));
-    const ow = overwriteDiff(o, n);
-    if (ow.length) f.push({ name: '🔐 Rechten', value: cut(ow.join('\n'), 1000), inline: false });
-    if (!f.length) return; // alleen positie verschoven
-    await slog(n.guild, {
-      title: `✏️ ${chType(n)} bijgewerkt`, description: `<#${n.id}> (\`${n.name}\`)`, fields: f,
-      audit: [[AuditLogEvent.ChannelUpdate, AuditLogEvent.ChannelOverwriteCreate, AuditLogEvent.ChannelOverwriteUpdate, AuditLogEvent.ChannelOverwriteDelete], (x) => x.targetId === n.id],
-    });
-  });
+  }));
 
   // ----- rollen -----
-  onS(Events.GuildRoleCreate, 'role-create', async (r) => {
-    if (!server() || !guildOk(r.guild)) return;
-    const danger = FLAGS.filter((p) => r.permissions.has(p, false));
-    await slog(r.guild, {
-      title: '🏷️ Rol aangemaakt', color: COLORS.join, description: `<@&${r.id}> (\`${r.name}\`)`,
-      fields: [{ name: 'Kleur', value: hexOf(r.color), inline: true }, { name: 'ID', value: `\`${r.id}\``, inline: true }, ...(danger.length ? [{ name: 'Rechten', value: fmtPerms(danger), inline: false }] : [])],
-      audit: [AuditLogEvent.RoleCreate, (x) => x.targetId === r.id],
-    });
-  });
-  onS(Events.GuildRoleDelete, 'role-delete', async (r) => {
-    if (!server() || !guildOk(r.guild)) return;
-    await slog(r.guild, {
-      title: '🗑️ Rol verwijderd', color: COLORS.delete, description: `**@${r.name}**`,
-      fields: [{ name: 'Kleur', value: hexOf(r.color), inline: true }, { name: 'ID', value: `\`${r.id}\``, inline: true }],
-      audit: [AuditLogEvent.RoleDelete, (x) => x.targetId === r.id],
-    });
-  });
-  onS(Events.GuildRoleUpdate, 'role-update', async (o, n) => {
-    if (!server() || !guildOk(n.guild)) return;
-    const { f, chg } = changes();
-    chg('📛 Naam', o.name, n.name);
-    chg('🎨 Kleur', o.color, n.color, hexOf);
-    chg('📌 Apart tonen (hoist)', o.hoist, n.hoist, yn);
-    chg('📣 Mentionable', o.mentionable, n.mentionable, yn);
-    const pd = permDiff(o.permissions, n.permissions);
-    if (pd.added.length) f.push({ name: `✅ Rechten erbij${pd.added.includes('Administrator') ? ' ⚠️ ADMINISTRATOR' : ''}`, value: fmtPerms(pd.added), inline: false });
-    if (pd.removed.length) f.push({ name: '❌ Rechten weg', value: fmtPerms(pd.removed), inline: false });
-    if (!f.length) return; // alleen positie verschoven
-    await slog(n.guild, { title: '✏️ Rol bijgewerkt', description: `<@&${n.id}> (\`${n.name}\`)`, fields: f, audit: [AuditLogEvent.RoleUpdate, (x) => x.targetId === n.id] });
-  });
+  on(client, Events.GuildRoleCreate, safe('roleCreate', async (r) => {
+    if (!enabled(r.guild)) return;
+    const entry = await findAudit(r.guild, AuditLogEvent.RoleCreate, (x) => x.targetId === r.id, 10000);
+    await post(r.guild, COLORS.join, '🏷️ Rol aangemaakt', `<@&${r.id}> (\`${cut(r.name, 100)}\`)`, [{ name: 'Rol-ID', value: `\`${r.id}\``, inline: true }], entry);
+  }));
+  on(client, Events.GuildRoleDelete, safe('roleDelete', async (r) => {
+    if (!enabled(r.guild)) return;
+    const entry = await findAudit(r.guild, AuditLogEvent.RoleDelete, (x) => x.targetId === r.id, 10000);
+    const perms = r.permissions.toArray();
+    await post(r.guild, COLORS.delete, '🗑️ Rol verwijderd', `**${cut(r.name, 100)}**`, [
+      { name: 'Rol-ID', value: `\`${r.id}\``, inline: true },
+      { name: 'Kleur', value: hexColor(r.color), inline: true },
+      ...(perms.length ? [{ name: 'Had rechten', value: cut(permList(perms), 900), inline: false }] : []),
+    ], entry);
+  }));
+  on(client, Events.GuildRoleUpdate, safe('roleUpdate', async (o, n) => {
+    if (!enabled(n.guild)) return;
+    const f = [];
+    if (o.name !== n.name) f.push({ name: '📛 Naam', value: arrow(`**${o.name}**`, `**${n.name}**`), inline: false });
+    if (o.color !== n.color) f.push({ name: '🎨 Kleur', value: arrow(hexColor(o.color), hexColor(n.color)), inline: false });
+    if (o.hoist !== n.hoist) f.push({ name: '📌 Apart weergeven', value: arrow(onOff(o.hoist), onOff(n.hoist)), inline: false });
+    if (o.mentionable !== n.mentionable) f.push({ name: '📢 Iedereen mag taggen', value: arrow(onOff(o.mentionable), onOff(n.mentionable)), inline: false });
+    if (o.icon !== n.icon || o.unicodeEmoji !== n.unicodeEmoji) f.push({ name: '🖼️ Rol-icoon', value: 'Gewijzigd', inline: false });
+    if (o.permissions.bitfield !== n.permissions.bitfield) {
+      const added = o.permissions.missing(n.permissions), removed = n.permissions.missing(o.permissions);
+      if (added.length) f.push({ name: '✅ Rechten erbij', value: cut(permList(added), 900), inline: false });
+      if (removed.length) f.push({ name: '⛔ Rechten weg', value: cut(permList(removed), 900), inline: false });
+    }
+    if (!f.length) return; // alleen verplaatst in de lijst: te druk om te loggen
+    const entry = await findAudit(n.guild, AuditLogEvent.RoleUpdate, (x) => x.targetId === n.id, 10000);
+    await post(n.guild, COLORS.server, '🏷️ Rol gewijzigd', `<@&${n.id}> (\`${cut(n.name, 100)}\`)`, f, entry);
+  }));
 
-  // ----- emoji's en stickers -----
-  onS(Events.GuildEmojiCreate, 'emoji-create', async (e) => {
-    if (!server() || !guildOk(e.guild)) return;
-    await slog(e.guild, { title: '😀 Emoji toegevoegd', color: COLORS.join, description: `${e} \`:${e.name}:\``, thumb: e.imageURL(), audit: [AuditLogEvent.EmojiCreate, (x) => x.targetId === e.id] });
-  });
-  onS(Events.GuildEmojiDelete, 'emoji-delete', async (e) => {
-    if (!server() || !guildOk(e.guild)) return;
-    await slog(e.guild, { title: '🗑️ Emoji verwijderd', color: COLORS.delete, description: `\`:${e.name}:\``, thumb: e.imageURL(), audit: [AuditLogEvent.EmojiDelete, (x) => x.targetId === e.id] });
-  });
-  onS(Events.GuildEmojiUpdate, 'emoji-update', async (o, n) => {
-    if (!server() || !guildOk(n.guild) || o.name === n.name) return;
-    await slog(n.guild, { title: '✏️ Emoji hernoemd', description: `${n} \`:${o.name}:\` ➜ \`:${n.name}:\``, thumb: n.imageURL(), audit: [AuditLogEvent.EmojiUpdate, (x) => x.targetId === n.id] });
-  });
-  onS(Events.GuildStickerCreate, 'sticker-create', async (st) => {
-    if (!server() || !guildOk(st.guild)) return;
-    await slog(st.guild, { title: '🏷️ Sticker toegevoegd', color: COLORS.join, description: `**${st.name}**`, thumb: st.url, audit: [AuditLogEvent.StickerCreate, (x) => x.targetId === st.id] });
-  });
-  onS(Events.GuildStickerDelete, 'sticker-delete', async (st) => {
-    if (!server() || !guildOk(st.guild)) return;
-    await slog(st.guild, { title: '🗑️ Sticker verwijderd', color: COLORS.delete, description: `**${st.name}**`, audit: [AuditLogEvent.StickerDelete, (x) => x.targetId === st.id] });
-  });
-  onS(Events.GuildStickerUpdate, 'sticker-update', async (o, n) => {
-    if (!server() || !guildOk(n.guild) || (o.name === n.name && o.description === n.description)) return;
-    await slog(n.guild, { title: '✏️ Sticker bijgewerkt', description: `**${o.name}** ➜ **${n.name}**`, thumb: n.url, audit: [AuditLogEvent.StickerUpdate, (x) => x.targetId === n.id] });
-  });
+  // ----- kanalen & categorieën -----
+  on(client, Events.ChannelCreate, safe('chCreate', async (ch) => {
+    if (chSkip(ch)) return;
+    const entry = await findAudit(ch.guild, AuditLogEvent.ChannelCreate, (x) => x.targetId === ch.id, 10000);
+    await post(ch.guild, COLORS.join, '📁 Kanaal aangemaakt', `<#${ch.id}> (\`${cut(ch.name, 100)}\`)`, [
+      { name: 'Type', value: CHTYPE_NL[ch.type] || `Type ${ch.type}`, inline: true },
+      ...(ch.parentId ? [{ name: 'Categorie', value: `<#${ch.parentId}>`, inline: true }] : []),
+    ], entry);
+  }));
+  on(client, Events.ChannelDelete, safe('chDelete', async (ch) => {
+    if (chSkip(ch)) return;
+    const entry = await findAudit(ch.guild, AuditLogEvent.ChannelDelete, (x) => x.targetId === ch.id, 10000);
+    await post(ch.guild, COLORS.delete, '🗑️ Kanaal verwijderd', `**${cut(ch.name, 100)}**`, [
+      { name: 'Type', value: CHTYPE_NL[ch.type] || `Type ${ch.type}`, inline: true },
+      ...(ch.parentId ? [{ name: 'Categorie', value: `<#${ch.parentId}>`, inline: true }] : []),
+      { name: 'Kanaal-ID', value: `\`${ch.id}\``, inline: true },
+    ], entry);
+  }));
+  on(client, Events.ChannelUpdate, safe('chUpdate', async (o, n) => {
+    if (chSkip(n) || n.isThread?.()) return;
+    const f = [];
+    if (o.name !== n.name) f.push({ name: '📛 Naam', value: arrow(`**${o.name}**`, `**${n.name}**`), inline: false });
+    if (o.type !== n.type) f.push({ name: '🔀 Type', value: arrow(CHTYPE_NL[o.type], CHTYPE_NL[n.type]), inline: false });
+    if (o.parentId !== n.parentId) f.push({ name: '📂 Categorie', value: arrow(chRef(o.parentId), chRef(n.parentId)), inline: false });
+    if (o.topic !== n.topic) f.push({ name: '💬 Onderwerp', value: arrow(o.topic, n.topic), inline: false });
+    if (o.nsfw !== n.nsfw) f.push({ name: '🔞 Leeftijdsbeperkt', value: arrow(onOff(o.nsfw), onOff(n.nsfw)), inline: false });
+    if (o.rateLimitPerUser !== n.rateLimitPerUser) f.push({ name: '🐌 Slowmode', value: arrow(`${o.rateLimitPerUser || 0}s`, `${n.rateLimitPerUser || 0}s`), inline: false });
+    if (o.bitrate !== n.bitrate) f.push({ name: '🔊 Bitrate', value: arrow(`${Math.round(o.bitrate / 1000)} kbps`, `${Math.round(n.bitrate / 1000)} kbps`), inline: false });
+    if (o.userLimit !== n.userLimit) f.push({ name: '👥 Gebruikerslimiet', value: arrow(o.userLimit || 'geen', n.userLimit || 'geen'), inline: false });
+    const ov = overwriteDiff(o, n);
+    if (ov.length) f.push({ name: '🔒 Kanaalrechten', value: cut(ov.join('\n'), 1000), inline: false });
+    if (!f.length) return; // alleen verplaatst: te druk om te loggen
 
-  // ----- uitnodigingen -----
-  onS(Events.InviteCreate, 'invite-create', async (inv) => {
-    if (!server() || !guildOk(inv.guild) || inv.inviter?.id === client.user.id) return;
-    await slog(inv.guild, {
-      title: '🔗 Uitnodiging aangemaakt', color: COLORS.join, description: `\`${inv.code}\` voor <#${inv.channelId}>`,
-      fields: [
-        { name: 'Aangemaakt door', value: inv.inviter ? userLine(inv.inviter) : 'Onbekend', inline: true },
-        { name: 'Max. gebruik', value: inv.maxUses ? String(inv.maxUses) : 'onbeperkt', inline: true },
-        { name: 'Verloopt', value: inv.expiresTimestamp ? ts(inv.expiresTimestamp, 'R') : 'nooit', inline: true },
-      ],
-    });
-  });
-  onS(Events.InviteDelete, 'invite-delete', async (inv) => {
-    if (!server() || !guildOk(inv.guild)) return;
-    await slog(inv.guild, {
-      title: '🗑️ Uitnodiging verwijderd', color: COLORS.delete, description: `\`${inv.code}\` (kanaal: <#${inv.channelId}>)`,
-      audit: [AuditLogEvent.InviteDelete, (x) => x.changes?.some((c) => c.key === 'code' && c.old === inv.code)],
-    });
-  });
+    let type = AuditLogEvent.ChannelUpdate;
+    if (ov.length && f.length === 1) {
+      type = ov.some((l) => l.startsWith('➕')) ? AuditLogEvent.ChannelOverwriteCreate
+        : ov.some((l) => l.startsWith('➖')) ? AuditLogEvent.ChannelOverwriteDelete : AuditLogEvent.ChannelOverwriteUpdate;
+    }
+    const entry = await findAudit(n.guild, type, (x) => x.targetId === n.id, 10000);
+    await post(n.guild, COLORS.server, '📁 Kanaal gewijzigd', `<#${n.id}> (\`${cut(n.name, 100)}\`)`, f, entry);
+  }));
 
-  // ----- webhooks, threads, automod -----
-  onS(Events.WebhooksUpdate, 'webhooks', async (c) => {
-    if (!server() || !guildOk(c.guildId)) return;
-    const guild = c.guild;
-    const entry = await findAudit(guild, [AuditLogEvent.WebhookCreate, AuditLogEvent.WebhookUpdate, AuditLogEvent.WebhookDelete], () => true, 12000);
-    if (entry?.executor?.id === client.user.id) return;
-    const title = { [AuditLogEvent.WebhookCreate]: '🪝 Webhook aangemaakt', [AuditLogEvent.WebhookUpdate]: '🪝 Webhook gewijzigd', [AuditLogEvent.WebhookDelete]: '🗑️ Webhook verwijderd' }[entry?.action] || '🪝 Webhooks gewijzigd';
-    const e = new EmbedBuilder().setColor(COLORS.server).setTitle(title).setDescription(`Kanaal: <#${c.id}>`)
-      .addFields({ name: 'Door', value: entry?.executor ? userLine(entry.executor) : 'Onbekend', inline: true })
-      .setFooter({ text: config.footerText }).setTimestamp();
-    await send(client, { embeds: [e] });
-  });
-  onS(Events.ThreadCreate, 'thread-create', async (t, isNew) => {
-    if (!server() || !guildOk(t.guildId) || !isNew) return;
-    await slog(t.guild, {
-      title: '🧵 Thread aangemaakt', color: COLORS.join, description: `<#${t.id}> (\`${t.name}\`)`,
-      fields: [{ name: 'Kanaal', value: t.parentId ? `<#${t.parentId}>` : '*onbekend*', inline: true }, { name: 'Gemaakt door', value: t.ownerId ? `<@${t.ownerId}>` : 'Onbekend', inline: true }],
-    });
-  });
-  onS(Events.ThreadDelete, 'thread-delete', async (t) => {
-    if (!server() || !guildOk(t.guildId)) return;
-    await slog(t.guild, {
-      title: '🗑️ Thread verwijderd', color: COLORS.delete, description: `**${t.name}**`,
-      fields: [{ name: 'Kanaal', value: t.parentId ? `<#${t.parentId}>` : '*onbekend*', inline: true }],
-      audit: [AuditLogEvent.ThreadDelete, (x) => x.targetId === t.id],
-    });
-  });
-  const autoMod = (kind, title, action) => onS(Events[`AutoModerationRule${kind}`], `automod-${kind}`, async (a, b) => {
-    const r = b || a;
-    if (!server() || !guildOk(r.guild)) return;
-    await slog(r.guild, {
-      title, description: `**${r.name}**`,
-      fields: [{ name: 'Status', value: r.enabled ? 'Aan' : 'Uit', inline: true }, ...(kind === 'Update' && a.name !== b.name ? [{ name: 'Naam', value: `${a.name} ➜ ${b.name}`, inline: true }] : [])],
-      audit: [action, (x) => x.targetId === r.id],
-    });
-  });
-  autoMod('Create', '🛡️ AutoMod-regel aangemaakt', AuditLogEvent.AutoModerationRuleCreate);
-  autoMod('Update', '🛡️ AutoMod-regel gewijzigd', AuditLogEvent.AutoModerationRuleUpdate);
-  autoMod('Delete', '🛡️ AutoMod-regel verwijderd', AuditLogEvent.AutoModerationRuleDelete);
-
-  // ----- profiel van een lid zelf (gebruikersnaam, weergavenaam, profielfoto) -----
-  onS(Events.UserUpdate, 'user-update', async (o, n) => {
-    if (!opts().events.members || !logChannelId() || o.partial) return;
-    const g = client.guilds.cache.get(config.guildId);
-    if (!g?.members.cache.has(n.id) || n.id === client.user.id) return;
-    const { f, chg } = changes();
-    chg('📛 Gebruikersnaam', o.username, n.username);
-    chg('🏷️ Weergavenaam', o.globalName, n.globalName);
-    if (o.avatar !== n.avatar) f.push(imgField('🖼️ Profielfoto', o.displayAvatarURL({ size: 256 }), n.displayAvatarURL({ size: 256 })));
-    if (!f.length) return;
-    await slog(g, { title: '👤 Profiel gewijzigd', description: `${n} (\`${n.username}\`)`, fields: f, thumb: n.displayAvatarURL({ size: 256 }), footerId: `User-ID: ${n.id}`, color: COLORS.member });
-  });
-
-  console.log(`✅ Logs actief${logChannelId() ? '' : ' (maar channels.logs is leeg!)'} – ${cache.size} berichten uit cache geladen.`);
+  // ----- emoji's & stickers (vereist intent GuildEmojisAndStickers, staat aan in index.js) -----
+  const media = (kind, create, del, upd, auditCreate, auditDelete, auditUpdate, icon) => {
+    on(client, create, safe(`${kind}Create`, async (x) => {
+      if (!enabled(x.guild)) return;
+      const entry = await findAudit(x.guild, auditCreate, (e) => e.targetId === x.id, 10000);
+      await post(x.guild, COLORS.join, `${icon} ${kind} toegevoegd`, `**${cut(x.name, 100)}**`, [], entry, (e) => (x.url ? e.setThumbnail(x.url) : e));
+    }));
+    on(client, del, safe(`${kind}Delete`, async (x) => {
+      if (!enabled(x.guild)) return;
+      const entry = await findAudit(x.guild, auditDelete, (e) => e.targetId === x.id, 10000);
+      await post(x.guild, COLORS.delete, `${icon} ${kind} verwijderd`, `**${cut(x.name, 100)}**`, [], entry, (e) => (x.url ? e.setThumbnail(x.url) : e));
+    }));
+    on(client, upd, safe(`${kind}Update`, async (o, n) => {
+      if (!enabled(n.guild)) return;
+      const f = [];
+      if (o.name !== n.name) f.push({ name: '📛 Naam', value: arrow(o.name, n.name), inline: false });
+      if (o.description !== n.description && (o.description || n.description)) f.push({ name: '📝 Beschrijving', value: arrow(o.description, n.description), inline: false });
+      if (o.tags !== n.tags && (o.tags || n.tags)) f.push({ name: '🏷️ Tags', value: arrow(o.tags, n.tags), inline: false });
+      if (!f.length) return;
+      const entry = await findAudit(n.guild, auditUpdate, (e) => e.targetId === n.id, 10000);
+      await post(n.guild, COLORS.server, `${icon} ${kind} gewijzigd`, `**${cut(n.name, 100)}**`, f, entry, (e) => (n.url ? e.setThumbnail(n.url) : e));
+    }));
+  };
+  media('Emoji', Events.GuildEmojiCreate, Events.GuildEmojiDelete, Events.GuildEmojiUpdate, AuditLogEvent.EmojiCreate, AuditLogEvent.EmojiDelete, AuditLogEvent.EmojiUpdate, '😀');
+  media('Sticker', Events.GuildStickerCreate, Events.GuildStickerDelete, Events.GuildStickerUpdate, AuditLogEvent.StickerCreate, AuditLogEvent.StickerDelete, AuditLogEvent.StickerUpdate, '🏷️');
 }
 
 function duration(ms) {

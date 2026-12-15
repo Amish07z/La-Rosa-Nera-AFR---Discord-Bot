@@ -11,9 +11,7 @@ if (!config.token || !config.clientId || !config.guildId) {
 const I = GatewayIntentBits;
 const intents = [I.Guilds, I.GuildMembers, I.GuildModeration];
 if (config.messageLog?.enabled !== false) {
-  intents.push(I.GuildMessages, I.GuildMessageReactions, I.GuildVoiceStates);
-  // Voor de server-logs (emoji's, uitnodigingen, webhooks, automod). Geen privileged intents: hoeft niet aan in het Developer Portal.
-  for (const k of ['GuildExpressions', 'GuildInvites', 'GuildWebhooks', 'AutoModerationConfiguration']) if (I[k]) intents.push(I[k]);
+  intents.push(I.GuildMessages, I.GuildMessageReactions, I.GuildVoiceStates, I.GuildEmojisAndStickers);
   // Privileged intent: moet AAN staan in Developer Portal > Bot > Message Content Intent (anders start de bot niet)
   if (config.messageLog?.contentIntent !== false) intents.push(I.MessageContent);
 }
@@ -29,6 +27,7 @@ client.commands = commands;
 client.components = components;
 require('./security').init(client); // anti-nuke beveiliging
 require('./messagelog').init(client); // uitgebreide message-logs
+require('./ghostping').init(client); // ghostping-detector
 require('./verify').init(client); // regels-accepteren knop (Inwoner-rol na accepteren)
 require('./notify').init(client); // DM's bij unban (met serverlink), timeout en handmatige ban/kick
 require('./permfix').init(client); // zorgt dat iedereen overal bot-commands mag gebruiken

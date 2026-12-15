@@ -109,7 +109,8 @@ module.exports = {
   // ===== KANALEN (kanaal-ID's, leeg = fallback naar het kanaal waar het commando is gebruikt) =====
   channels: {
     logs: '1582125820309147788',       // logs: alle bot-logs (aangenomen, ontslagen, porto, tickets, ...)
-    messageLogs: '',                   // message-logs: verwijderde/bewerkte berichten, voice, leden, bans (leeg = uit; zie messageLog hieronder)
+    messageLogs: '1582125820309147788', // message-logs: verwijderde/bewerkte berichten, voice, leden, bans, server (alles in het logs-kanaal)
+    ghostPing: '1582125820309147788',  // ghostping-meldingen (logs-kanaal)
     commands: '',                      // /commands plaatst hier het commands-overzicht
     porto: '1582122191212777605',      // porto: het "Gang Porto" paneel (wordt aangepast door /portochange)
     regels: '1582122249039904769',     // regels voor gangleden (LRN-categorie): Regels + Onderwereld Regels
@@ -134,6 +135,16 @@ module.exports = {
   // Kanalen zonder eigen ID gebruiken het logs-kanaal als vangnet (alleen voor automatische meldingen)
   logFallbackKeys: ['aangenomen', 'ontslagen'],
 
+  // ===== GHOSTPING =====
+  // Stuurt een klein embedje in het kanaal zodra iemand tagt en het bericht verwijdert (of de tag wegedit).
+  ghostping: {
+    enabled: true,
+    detectEdits: true,     // ook melden als iemand een tag uit een bericht weghaalt via bewerken
+    maxAgeMinutes: 30,     // alleen berichten die binnen X minuten na versturen zijn verwijderd/bewerkt
+    ignoreBots: true,
+    logToChannel: true,    // ook een melding in het logs-kanaal
+  },
+
   // ===== MESSAGE LOGS (messagelog.js) =====
   messageLog: {
     enabled: true,
@@ -148,6 +159,7 @@ module.exports = {
       create: false,         // elk nieuw bericht loggen (erg druk) - standaard uit
       delete: true, bulkDelete: true, edit: true, pin: true,
       reactions: true, voice: true, members: true, bans: true,
+      server: true,          // serverinstellingen: naam, icoon, banner, rollen, kanalen, emoji's & stickers + wie het deed
     },
   },
 
