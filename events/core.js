@@ -109,7 +109,7 @@ on(client, Events.GuildMemberUpdate, (oldM, newM) => {
   if (oldM.partial) return scheduleLedenlijst(client, newM.guild); // oude rollen onbekend: voor de zekerheid bijwerken
   const a = [...oldM.roles.cache.keys()].filter(isLedenRole).sort().join();
   const b = [...newM.roles.cache.keys()].filter(isLedenRole).sort().join();
-  if (a !== b) scheduleLedenlijst(client, newM.guild);
+  if (a !== b || oldM.nickname !== newM.nickname || oldM.user?.username !== newM.user?.username) scheduleLedenlijst(client, newM.guild); // ook bij naamwijziging (sortering/weergave)
 });
 on(client, Events.GuildMemberRemove, (member) => {
   if (member.guild.id !== config.guildId) return;
@@ -142,7 +142,8 @@ on(client, Events.GuildMemberRemove, (member) => {
   sendToChannel(client, 'leave', { embeds: [e] });
 });
 on(client, Events.GuildRoleUpdate, (oldR, newR) => {
-  if (newR.guild.id === config.guildId && isLedenRole(newR.id) && oldR.name !== newR.name) scheduleLedenlijst(client, newR.guild);
+  // Naam of positie veranderd (positie bepaalt wie het label "Kader" krijgt): lijst direct bijwerken
+  if (newR.guild.id === config.guildId && (isLedenRole(newR.id) || oldR.position !== newR.position) && (oldR.name !== newR.name || oldR.position !== newR.position)) scheduleLedenlijst(client, newR.guild);
 });
 on(client, Events.GuildRoleDelete, (role) => {
   if (role.guild.id === config.guildId && isLedenRole(role.id)) scheduleLedenlijst(client, role.guild);
