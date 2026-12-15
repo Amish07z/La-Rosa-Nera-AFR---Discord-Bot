@@ -63,25 +63,26 @@ const PARTS = {
     { id: 'naam', label: 'Naam', style: TextInputStyle.Short, max: 100 },
     { id: 'leeftijd', label: 'Leeftijd', style: TextInputStyle.Short, max: 10 },
     { id: 'discord', label: 'Discord', style: TextInputStyle.Short, max: 100 },
-    { id: 'icnaam', label: 'IC Naam', style: TextInputStyle.Short, max: 100 },
+    { id: 'icnaam', label: 'IC Naam (ingame naam)', style: TextInputStyle.Short, max: 100, ph: 'Je ingame naam (voornaam achternaam)' },
   ] },
-  2: { emoji: '🕶️', title: 'Ervaring', fields: [
-    { id: 'ervaring', label: 'FiveM/Serious RP', style: TextInputStyle.Paragraph, max: 900, ph: 'Hoeveel ervaring heb je, op welke servers, welke rollen?' },
+  2: { emoji: '🕶️', title: 'Ervaring & Waarde', fields: [
+    { id: 'ervaring', label: 'Ervaring binnen de stad', style: TextInputStyle.Paragraph, max: 700, ph: 'Hoeveel ervaring heb je in de stad (FiveM/Serious RP), op welke servers, welke rollen?' },
+    { id: 'waarde', label: 'Waarde opgebouwd binnen de server', style: TextInputStyle.Paragraph, max: 700, ph: 'Welke waarde heb je opgebouwd binnen de server? (bijv. bezittingen, contacten, bedrijven)' },
     { id: 'activiteit', label: 'Activiteit', style: TextInputStyle.Short, max: 100, ph: 'Hoeveel uur per dag/week ben je actief?' },
   ] },
   3: { emoji: '💼', title: 'Motivatie', fields: [
-    { id: 'waarom', label: 'Waarom La Rosa Nera', style: TextInputStyle.Paragraph, max: 700 },
-    { id: 'toevoeging', label: 'Toevoeging', style: TextInputStyle.Paragraph, max: 900, ph: 'Wat kun jij toevoegen aan La Rosa Nera?' },
-    { id: 'regels', label: 'Bekend met regels', style: TextInputStyle.Short, max: 50, ph: 'Ja / Nee' },
+    { id: 'waarom', label: 'Waarom wil je onze gang joinen?', style: TextInputStyle.Paragraph, max: 600, ph: 'Waarom wil je bij La Rosa Nera?' },
+    { id: 'toevoeging', label: 'Toevoeging', style: TextInputStyle.Paragraph, max: 700, ph: 'Wat kun jij toevoegen aan La Rosa Nera?' },
+    { id: 'regels', label: 'Ken je de APV? Bans / warns / reputatie', style: TextInputStyle.Paragraph, max: 300, ph: 'Ken je de APV goed? Hoeveel ingame bans / warns / reputatie heb je?' },
   ] },
 };
-const FIELD_LABEL = { naam: 'Naam', leeftijd: 'Leeftijd', discord: 'Discord', icnaam: 'IC Naam', ervaring: 'FiveM/Serious RP', activiteit: 'Activiteit', waarom: 'Waarom La Rosa Nera', toevoeging: 'Toevoeging', regels: 'Bekend met regels' };
+const FIELD_LABEL = { naam: 'Naam', leeftijd: 'Leeftijd', discord: 'Discord', icnaam: 'IC Naam (ingame naam)', ervaring: 'Ervaring binnen de stad', waarde: 'Waarde opgebouwd binnen de server', activiteit: 'Activiteit', waarom: 'Waarom wil je onze gang joinen', toevoeging: 'Toevoeging', regels: 'Ken je de APV goed en hoeveel ingame bans / warns / reputatie heb je' };
 const allFilled = (t) => [1, 2, 3].every((n) => t.answers?.[n]);
 
 const introEmbed = (type, user) => embed(type.label, type.intro ? `${user}\n\n${type.intro}` : `${user} — beschrijf hieronder je vraag.`, G);
 const formEmbed = () => embed('📝 Sollicitatie Formulier',
   'Welkom bij je sollicitatie voor **La Rosa Nera**!\n\nVul de 3 delen in door op de knoppen hieronder te klikken.\n\n'
-  + '👤 **Deel 1** — Wie ben je?\n🕶️ **Deel 2** — Ervaring\n💼 **Deel 3** — Motivatie\n\n'
+  + '👤 **Deel 1** — Wie ben je?\n🕶️ **Deel 2** — Ervaring & Waarde\n💼 **Deel 3** — Motivatie\n\n'
   + 'Zodra je alle 3 de delen hebt ingevuld, wordt je sollicitatie automatisch naar de staff gestuurd!', G);
 
 // Knoppen onder het formulier. form=true: met de 3 delen; anders alleen Sluiten.
