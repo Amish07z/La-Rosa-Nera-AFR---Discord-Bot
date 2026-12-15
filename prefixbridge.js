@@ -33,13 +33,27 @@ function tokenize(text) {
 }
 
 // ---------- hulpjes ----------
+// Alle losse tekst van de bot wordt een embed in de La Rosa Nera-stijl (kleur, footer en tijd komen uit utils.embed / config.js)
+const TITLES = { '❌': '❌ Fout', '✅': '✅ Gelukt', '⚠️': '⚠️ Let op', 'ℹ️': 'ℹ️ Info' };
+function textEmbed(text) {
+  let body = String(text).trim();
+  let title = null; let color;
+  for (const [em, t] of Object.entries(TITLES)) {
+    if (body.startsWith(em)) { title = t; body = body.slice(em.length).trim(); if (em === '✅') color = config.logColor; break; }
+  }
+  return embed(title, body.slice(0, 4000) || null, color);
+}
 const cleanPayload = (p) => {
   const o = typeof p === 'string' ? { content: p } : { ...p };
+  let converted = false;
+  if (typeof o.content === 'string' && o.content.trim() && !(o.embeds && o.embeds.length)) {
+    o.embeds = [textEmbed(o.content)]; delete o.content; converted = true;
+  }
   const ephemeral = !!o.ephemeral || (Number(o.flags) & EPHEMERAL) === EPHEMERAL;
   delete o.ephemeral; delete o.fetchReply; delete o.withResponse;
   if (o.flags !== undefined) { const f = Number(o.flags) & ~EPHEMERAL; if (f) o.flags = f; else delete o.flags; }
   o.allowedMentions = o.allowedMentions || { parse: ['users', 'roles'], repliedUser: false };
-  return { payload: o, ephemeral };
+  return { payload: o, ephemeral, converted };
 };
 
 // ---------- nep-interaction ----------
@@ -111,7 +125,8 @@ class PrefixInteraction {
     this.channel.sendTyping?.().catch(() => {});
   }
   async editReply(p) {
-    const { payload } = cleanPayload(p);
+    const { payload, converted } = cleanPayload(p);
+    if (converted) payload.content = null;
     if (this._sent) { this._sent = await this._sent.edit(payload); return this._sent; }
     this.replied = true;
     this._sent = await this._msg.reply(payload);
@@ -317,7 +332,7 @@ async function handle(message, client, prefix) {
   const member = message.member || await message.guild.members.fetch(message.author.id).catch(() => null);
   if (!member) return true;
   message.member = member;
-  const reply = (p) => message.reply({ ...(typeof p === 'string' ? { content: p } : p), allowedMentions: { repliedUser: false } }).catch(() => {});
+  const reply = (p) => message.reply({ ...(typeof p === 'string' ? { embeds: [textEmbed(p)] } : p), allowedMentions: { repliedUser: false } }).catch(() => {});
 
   if (!hasLevel(member, cmd.level)) {
     reply({ embeds: [embed('⛔ Geen toegang', `Je hebt geen permissie om \`${prefix}${name}\` te gebruiken.\nVereist: **${levelName(cmd.level)}**.`)] });
@@ -351,4 +366,4 @@ async function handle(message, client, prefix) {
   return true;
 }
 
-module.exports = { handle, tokenize, parseOptions, PrefixInteraction, PrefixOptions };
+module.exports = { textEmbed, handle, tokenize, parseOptions, PrefixInteraction, PrefixOptions };

@@ -62,14 +62,14 @@ async function handleMessage(message, client) {
   // Alle andere bot-commando's (warn, blacklist, aangenomen, promo, ...) lopen via de prefix-brug naar hun slash-versie
   if (!COMMANDS.includes(cmd)) return require('./prefixbridge').handle(message, client, prefix).catch((e) => console.error('Prefix-brug error:', e));
 
-  const reply = (t) => message.reply({ content: t, allowedMentions: { repliedUser: false } }).catch(() => {});
+  const reply = (t) => message.reply({ embeds: [require('./prefixbridge').textEmbed(t)], allowedMentions: { repliedUser: false } }).catch(() => {});
   const fail = (t) => reply(`❌ ${t}`);
   const usage = () => fail(`Gebruik: \`${prefix}${name} ${USAGE[cmd]}\``);
 
   const member = message.member || await message.guild.members.fetch(message.author.id).catch(() => null);
   if (!member) return;
   const level = LEVEL[cmd] || 'staff';
-  if (!hasLevel(member, level)) return reply(`⛔ Geen toegang. Vereist: **${levelName(level)}**.`);
+  if (!hasLevel(member, level)) return message.reply({ embeds: [embed('⛔ Geen toegang', `Je hebt geen permissie om \`${prefix}${name}\` te gebruiken.\nVereist: **${levelName(level)}**.`)], allowedMentions: { repliedUser: false } }).catch(() => {});
 
   try {
     // ---------- unban ----------
@@ -107,21 +107,21 @@ async function handleMessage(message, client) {
         if (!target.bannable) return fail('De bot kan dit lid niet bannen. Controleer de botrol en permissies.');
         await dmQuick(target.user, embed('🔨 Je bent gebanned', `**Server:** ${config.serverName}\n**Reden:** ${why}`));
         await target.ban({ reason: auditReason });
-        title = '🔨 Ban'; text = `${target.user.tag} gebanned. Reden: ${why}`;
+        title = '🔨 Ban'; text = `${target.user.tag} (\`${target.id}\`) gebanned.\n**Reden:** ${why}`;
       } else if (cmd === 'kick') {
         if (!target.kickable) return fail('De bot kan dit lid niet kicken.');
         await dmQuick(target.user, embed('👢 Je bent gekickt', `**Server:** ${config.serverName}\n**Reden:** ${why}`));
         await target.kick(auditReason);
-        title = '👢 Kick'; text = `${target.user.tag} gekickt. Reden: ${why}`;
+        title = '👢 Kick'; text = `${target.user.tag} (\`${target.id}\`) gekickt.\n**Reden:** ${why}`;
       } else if (cmd === 'timeout') {
         if (!target.moderatable) return fail('De bot kan dit lid geen timeout geven.');
         await target.timeout(mins * 60000, auditReason);
-        title = '🔇 Timeout'; text = `${target.user.tag} timeout: ${mins} minuten. Reden: ${why}`;
+        title = '🔇 Timeout'; text = `${target.user.tag} (\`${target.id}\`) kreeg een timeout van **${mins} minuten**.\n**Reden:** ${why}`;
       } else {
         if (!target.isCommunicationDisabled()) return fail('Dit lid heeft geen timeout.');
         if (!target.moderatable) return fail('De bot kan de timeout van dit lid niet weghalen.');
         await target.timeout(null, auditReason);
-        title = '🔊 Timeout opgeheven'; text = `${target.user.tag} heeft weer toegang.${why !== NO_REASON ? ` Reden: ${why}` : ''}`; color = config.logColor;
+        title = '🔊 Timeout opgeheven'; text = `${target.user.tag} (\`${target.id}\`) heeft weer toegang.${why !== NO_REASON ? `\n**Reden:** ${why}` : ''}`; color = config.logColor;
       }
 
       message.reply({ embeds: [embed(title, text, color)], allowedMentions: { repliedUser: false } }).catch(() => {});
