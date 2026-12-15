@@ -2,7 +2,7 @@ const { SlashCommandBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, Act
 const config = require('../config');
 const db = require('../db');
 const { E, embed, announce, dm, canManageRole, logAction, setGangNick, addZicht, addZichtPrive, vis, hasLevel } = require('../utils');
-const { updatePortoPanel, refreshLedenlijst, scheduleLedenlijst, gangCount, updateAfwezigPanel, afwezigComponents } = require('../panels');
+const { updatePortoPanel, buildLedenlijst, refreshLedenlijst, scheduleLedenlijst, gangCount, updateAfwezigPanel, afwezigComponents } = require('../panels');
 
 const commands = [];
 const components = [];
@@ -204,15 +204,8 @@ commands.push({
   data: new SlashCommandBuilder().setName('ranglijst').setDescription('Toon alle La Rosa Nera-leden per rang').addStringOption(addZicht),
   async execute(i) {
     await i.deferReply({ ...vis(i) });
-    await i.guild.members.fetch();
-    const lines = [...ranks].reverse().map((r) => {
-      const role = i.guild.roles.cache.get(r.id);
-      const list = role ? [...role.members.values()].map((x) => x.toString()) : [];
-      return `**${r.name}** (${list.length})\n${list.join(' ') || '—'}`;
-    });
-    const lead = leadRole(i);
-    if (lead) lines.unshift(`**${lead.name} (leiding)** (${lead.members.size})\n${[...lead.members.values()].map((x) => x.toString()).join(' ') || '—'}`);
-    return i.editReply({ embeds: [embed('📋 La Rosa Nera Ranglijst', lines.join('\n\n').slice(0, 4000))] });
+    const embeds = await buildLedenlijst(i.guild);
+    return i.editReply({ embeds });
   },
 });
 
