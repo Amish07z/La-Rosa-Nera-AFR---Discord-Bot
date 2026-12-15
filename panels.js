@@ -439,16 +439,21 @@ function fitList(items, limit = 1000) {
 // Kader-rollen (config.kaderRoleIds + leadRoleId). Een lid krijgt alleen het label "Kader" als zijn kader-rol HOGER staat
 // (rolpositie in Discord) dan zijn ECHTE gangrang. Wie een gewone rang heeft die gelijk/hoger staat dan de kader-rol is gewoon die rang.
 const kaderIds = () => [...new Set([...(config.kaderRoleIds || []), config.leadRoleId].filter(Boolean))];
-function realRank(member) { // hoogste echte gangrang (config.ranks: laagste -> hoogste)
+// Alle rangen (ladder + extraRanks), van laagste naar hoogste op rolpositie in Discord
+function allRanks(guild) {
+  const list = [...config.ranks, ...(config.extraRanks || [])].map((r, n) => ({ ...r, _n: n, _pos: guild.roles.cache.get(r.id)?.position ?? -1 }));
+  return list.sort((x, y) => (x._pos - y._pos) || (x._n - y._n));
+}
+function realRank(member, guild) { // hoogste echte gangrang
   let found = null;
-  for (const r of config.ranks) if (member.roles.cache.has(r.id)) found = r;
+  for (const r of allRanks(guild)) if (member.roles.cache.has(r.id)) found = r;
   return found;
 }
 function isKader(member, guild) {
   const kaderRoles = kaderIds().filter((id) => member.roles.cache.has(id)).map((id) => guild.roles.cache.get(id)).filter(Boolean);
   if (!kaderRoles.length) return false;
   const top = Math.max(...kaderRoles.map((r) => r.position));
-  const rank = realRank(member);
+  const rank = realRank(member, guild);
   const rankRole = rank ? guild.roles.cache.get(rank.id) : null;
   return !rankRole || top > rankRole.position; // geen rang-rol = kader staat altijd erboven
 }
@@ -456,16 +461,17 @@ async function buildLedenlijst(guild) {
   await ensureMembers(guild);
   const tag = (m) => (isKader(m, guild) ? `${m} \`Kader\`` : `${m}`);
   const sorted = (arr) => arr.sort((x, y) => x.displayName.localeCompare(y.displayName)).map(tag);
-  const byRank = new Map(config.ranks.map((r) => [r.id, []]));
+  const ranksAll = allRanks(guild);
+  const byRank = new Map(ranksAll.map((r) => [r.id, []]));
   const rankless = [];
   for (const m of guild.members.cache.values()) {
     if (m.user.bot) continue;
-    const rank = realRank(m);
+    const rank = realRank(m, guild);
     if (rank) byRank.get(rank.id).push(m);
     else if (kaderIds().some((id) => m.roles.cache.has(id)) || m.roles.cache.has(config.gangRoleId)) rankless.push(m);
   }
   const blocks = [];
-  for (const r of [...config.ranks].reverse()) {
+  for (const r of [...ranksAll].reverse()) {
     const role = guild.roles.cache.get(r.id);
     const l = sorted(byRank.get(r.id));
     blocks.push(`${r.emoji || ''} **${role?.name || r.name}** (${l.length})\n${l.join('\n') || '—'}`);
@@ -493,7 +499,7 @@ function scheduleLedenlijst(client, guild, delay = 700) {
   }, delay);
 }
 // Rollen die de ledenlijst beinvloeden (gangrol + alle rangen)
-const isLedenRole = (id) => id === config.gangRoleId || id === config.leadRoleId || (config.kaderRoleIds || []).includes(id) || config.ranks.some((r) => r.id === id);
+const isLedenRole = (id) => id === config.gangRoleId || id === config.leadRoleId || (config.kaderRoleIds || []).includes(id) || config.ranks.some((r) => r.id === id) || (config.extraRanks || []).some((r) => r.id === id);
 
 module.exports = {
   upsertPanel, getChannel,

@@ -92,6 +92,12 @@ module.exports = {
     { name: 'El Jefe',       id: '1582128984093884466', emoji: '👑' },
   ],
 
+  // Extra rang-rollen die NIET in de promo/demote-ladder zitten, maar wel als rang in de ranglijst staan.
+  // Ze worden in de ranglijst gesorteerd op hun rolpositie in Discord (staat hij tussen Caporegime en Consigliere, dan komt hij daar ook).
+  extraRanks: [
+    { name: 'Caporegime Jefe', id: '1582151632521658409', emoji: '🎖️' },
+  ],
+
   // ===== BEHEERRECHTEN =====
   // Management: promo/demote/ontslagen/aangenomen/blacklist/ban/ticketpanel/etc.
   managementRoleIds: [
@@ -179,4 +185,4 @@ module.exports = {
 };
 
 // Bij /ontslagen worden alle rang-rollen + de La Rosa Nera-rol verwijderd
-module.exports.dienstRoleIds = [...module.exports.ranks.map((r) => r.id), module.exports.gangRoleId, module.exports.leadRoleId, module.exports.actiefRoleId, module.exports.nonActiefRoleId].filter(Boolean);
+module.exports.dienstRoleIds = [...module.exports.ranks.map((r) => r.id), ...module.exports.extraRanks.map((r) => r.id), module.exports.gangRoleId, module.exports.leadRoleId, module.exports.actiefRoleId, module.exports.nonActiefRoleId].filter(Boolean);
