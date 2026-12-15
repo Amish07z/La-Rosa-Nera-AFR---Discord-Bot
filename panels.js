@@ -237,27 +237,29 @@ function updateWarnPanel(client, fallback = null) {
 }
 
 // ================= AFWEZIGHEID-OVERZICHT (1 embed, wordt bijgewerkt) =================
+const AFW_LINE = '▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬';
 function buildAfwezig() {
   const list = db.getAbsent();
   const blocks = list.map((a) => {
-    let b = `🏖️ **${a.tag || a.userId}** (<@${a.userId}>)\n➤ Van: **${a.van}**\n➤ Tot: **${a.tot}**\n➤ Reden: ${a.reden}`;
+    let b = `🥀 **${a.tag || a.userId}** (<@${a.userId}>)\n> 📅 **Van:** ${a.van}  ➜  **Tot:** ${a.tot}\n> 📝 **Reden:** ${a.reden}`;
     const o = a.origineel;
     // Aangepast? Laat zien wat het eerst was
     if (o && (o.van !== a.van || o.tot !== a.tot || o.reden !== a.reden)) {
       const was = [o.van !== a.van || o.tot !== a.tot ? `${o.van} t/m ${o.tot}` : null, o.reden !== a.reden ? `reden: ${o.reden}` : null].filter(Boolean).join(' • ');
-      b += `\n✏️ Aangepast${a.aangepast ? ` <t:${Math.floor(a.aangepast / 1000)}:R>` : ''} • eerst: ~~${was}~~`;
+      b += `\n> ✏️ Aangepast${a.aangepast ? ` <t:${Math.floor(a.aangepast / 1000)}:R>` : ''} • eerst: ~~${was}~~`;
     }
     return b;
   });
-  const head = `**Totaal:** ${list.length} afwezig`;
-  const foot = '\n\n*Gebruik het menu hieronder om je afwezig te melden, aan te passen of te annuleren.*';
-  if (!blocks.length) return [embed('🏖️ La Rosa Nera Afwezigheid', `${head}\n\nMomenteel is er niemand afwezig.${foot}`, config.logColor)];
+  const head = `🩸 **Totaal:** ${list.length} afwezig\n${AFW_LINE}`;
+  const foot = `\n\n${AFW_LINE}\n*Gebruik het menu hieronder om je afwezig te melden, aan te passen of te annuleren.*`;
+  const TITLE = '🥀 La Rosa Nera Afwezigheid';
+  if (!blocks.length) return [embed(TITLE, `${head}\n\n🖤 Momenteel is er niemand afwezig.${foot}`, config.darkColor)];
   const pages = []; let cur = head;
   for (const b of blocks) {
     if ((cur + '\n\n' + b).length > 3700) { pages.push(cur); cur = b; } else cur += '\n\n' + b;
   }
   pages.push(cur + foot);
-  return pages.slice(0, 10).map((d, n) => embed(n === 0 ? '🏖️ La Rosa Nera Afwezigheid' : null, d, config.logColor));
+  return pages.slice(0, 10).map((d, n) => embed(n === 0 ? TITLE : null, d, config.logColor));
 }
 // Dropdown onder het overzicht (voor alle La Rosa Nera-leden; de rechten worden in de handler gecontroleerd)
 const afwezigComponents = () => [new ActionRowBuilder().addComponents(
@@ -449,17 +451,18 @@ function realRank(member, guild) { // hoogste echte gangrang
   for (const r of allRanks(guild)) if (member.roles.cache.has(r.id)) found = r;
   return found;
 }
-function isKader(member, guild) {
+// Geeft de hoogste kader-rol van een lid terug als die HOGER staat dan zijn echte gangrang, anders null
+function kaderRoleOf(member, guild) {
   const kaderRoles = kaderIds().filter((id) => member.roles.cache.has(id)).map((id) => guild.roles.cache.get(id)).filter(Boolean);
-  if (!kaderRoles.length) return false;
-  const top = Math.max(...kaderRoles.map((r) => r.position));
+  if (!kaderRoles.length) return null;
+  const top = kaderRoles.reduce((x, y) => (y.position > x.position ? y : x));
   const rank = realRank(member, guild);
   const rankRole = rank ? guild.roles.cache.get(rank.id) : null;
-  return !rankRole || top > rankRole.position; // geen rang-rol = kader staat altijd erboven
+  return !rankRole || top.position > rankRole.position ? top : null; // geen rang-rol = kader staat altijd erboven
 }
 async function buildLedenlijst(guild) {
   await ensureMembers(guild);
-  const tag = (m) => (isKader(m, guild) ? `${m} \`Kader\`` : `${m}`);
+  const tag = (m) => { const k = kaderRoleOf(m, guild); return k ? `${m} \`${k.name}\`` : `${m}`; };
   const sorted = (arr) => arr.sort((x, y) => x.displayName.localeCompare(y.displayName)).map(tag);
   const ranksAll = allRanks(guild);
   const byRank = new Map(ranksAll.map((r) => [r.id, []]));

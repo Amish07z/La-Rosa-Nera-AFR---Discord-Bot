@@ -126,8 +126,8 @@ module.exports = {
     promoties: '',                     // /promo announcements (leeg = in het kanaal waar je het typt)
     demoties: '',                      // /demote announcements (leeg = ook in het promotie-kanaal)
     warns: '',                         // 1 vast overzicht-embed met alle actieve warns
-    afwezig: '',                       // afwezig-kanaal
-    afwezigOverzicht: '',              // 1 vast overzicht-embed van wie afwezig is
+    afwezig: '1582123864412917880',    // afwezig-kanaal
+    afwezigOverzicht: '1582123864412917880', // 1 vast overzicht-embed van wie afwezig is (met keuzemenu)
     ticketLogs: '1582125770766024784', // ticket-transcript (transcripts van gesloten tickets)
     tickets: '1582121284697850047',    // tickets: hier komt het ticketpanel (/ticketpanel zonder kanaal plaatst het hier)
     blacklist: '1582121615964250352',  // blacklist (1 embed die wordt bijgewerkt)
