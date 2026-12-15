@@ -1,0 +1,170 @@
+require('dotenv').config();
+// Vangnet voor hosts die verborgen bestanden (.env) niet uploaden: een gewoon bestand 'env.txt' met dezelfde regels werkt ook.
+require('dotenv').config({ path: require('path').join(__dirname, 'env.txt') });
+
+module.exports = {
+  token: process.env.TOKEN,
+  clientId: process.env.CLIENT_ID,
+  guildId: process.env.GUILD_ID,
+  // Anti-nuke-admins: mogen /antinuke beheren en hebben overal toegang (ook zonder rol).
+  // Vul hier de Discord-ID's van jullie eigenaars/beheerders in (de server-eigenaar heeft sowieso altijd toegang).
+  antinukeAdminIds: [
+    // '123456789012345678', // naam
+  ],
+  // Wie ALLE anti-nuke-meldingen in de DM krijgt (los van de admin-lijst hierboven)
+  antinukeDmIds: [
+    // '123456789012345678', // naam
+  ],
+  // Rollen met ABSOLUUT VOLLEDIGE toegang tot de bot (alle commando's, ook de admin/dev-commando's zoals /antinuke, /sync, /reload).
+  // Zij omzeilen ook de rolhiërarchie-check van de bot (behalve tegen de server-eigenaar).
+  fullAccessRoleIds: [
+    '1318654897654333550', // *
+  ],
+  // KADER = gangleiding: alle gang-/moderatie-/staff-commando's (level lead/management/staff), maar NIET de admin/dev-commando's
+  // (/antinuke, /antinuke-whitelist, /sync, /reload, /changelog). Wil je een extra kader-rol? Zet hem hieronder erbij.
+  kaderRoleIds: [
+    '1582137122201276478', // KADER (= LRN Lead)
+  ],
+  antinukeWhitelistRoleIds: [ // rollen die altijd vrijgesteld zijn van anti-nuke
+    '1318654897654333550', // *
+    '1462446053629628550', // +++
+  ],
+  serverName: '𝓛𝓪 𝓡𝓸𝓼𝓪 𝓝𝓮𝓻𝓪 | 𝓐𝓕𝓡',
+  // Backup-/bezwaarserver (optioneel). De bot moet in die server zitten. Discord laat bots alleen DM'en naar mensen met wie ze minstens één
+  // server delen; wie hier lid van blijft, krijgt ook na een ban/kick/unban nog DM's. Plak hier een permanente uitnodigingslink.
+  appealInviteUrl: '',
+  footerText: '𝓛𝓪 𝓡𝓸𝓼𝓪 𝓝𝓮𝓻𝓪 • 𝓐𝓕𝓡', // footer onder alle embeds
+  // ===== THEMA: zwart / bloedrood (La Rosa Nera) =====
+  color: 0xa3111b,     // bloedrood: standaard embed-balk
+  logColor: 0x8b0f18,  // diep rood: balk van logs, panelen en "gelukt"-meldingen
+  darkColor: 0x2a0a0e, // bijna zwart: balk voor negatieve/neutrale meldingen (afwijzing, degradatie, afwezig, offline)
+
+  // Verse start: bij het opstarten worden EENMALIG de oude bericht-cache en changelog-onthoud-bestanden gewist (data.json blijft). Nog een keer? Verhoog dit getal.
+  freshStart: '1',
+
+  // Changelogs: nieuwe entries uit changelog.json worden bij het opstarten automatisch in channels.changelog geplaatst.
+  changelog: {
+    pingDev: false, // true = voorhoede7 krijgt ook echt een melding bij automatisch geplaatste entries
+  },
+
+  // Bijnaam-prefix: wordt voor de naam gezet bij /aangenomen en weggehaald bij /ontslagen
+  namePrefix: '𝓛.𝓡.𝓝 | ',
+  oldNamePrefixes: ['𝓛𝓡𝓝 |', '𝕲𝕾𝕱 |'], // oude prefix(en): worden ook weggehaald/vervangen bij /aangenomen en /ontslagen
+  maxWarns: 3,      // /warn <nummer> accepteert 1 t/m maxWarns
+  // Rollen bij een actieve warn: wie warn 1 heeft krijgt de Warn 1-rol, wie warn 2 heeft de Warn 2-rol (weg bij intrekken). Warn 3 heeft geen rol.
+  warnRoleIds: {}, // bijv. { 1: 'ROL-ID warn 1', 2: 'ROL-ID warn 2' } (leeg = geen warn-rollen)
+  bijnaVolPlekken: 3, // sollicitatie-status wordt "Bijna vol" bij maximaal zoveel vrije plekken
+  maxMembers: 0,    // start-waarde max gangleden (0 = geen limiet). Aanpassen kan met /editmax
+
+  // Zet EENMALIG op true en herstart de bot als commando's voor sommige rollen onzichtbaar zijn. Daarna weer op false zetten en opnieuw pushen.
+  resetCommands: false,
+
+  // Regels accepteren: nieuwe leden zien alleen dit kanaal en krijgen pas de Inwoner-rol na het klikken op de knop (verify.js)
+  verify: {
+    channelId: '1582138641872846869', // Regels-Accepteren: Discord-regels + knop (Inwoner-rol)
+    categoryId: '', // optioneel: categorie waar dat kanaal in hoort
+  },
+
+  // Inwoner-rol: wordt gegeven zodra iemand in het regels-kanaal op de knop drukt (NIET meer automatisch bij het joinen).
+  // Leeg laten = de bot zoekt een rol met de naam "Inwoner" (en anders is regels-accepteren uit).
+  inwonerRoleId: '1582139275057823964', // Inwoner: krijgt iemand pas na het klikken op de knop in het regels-accepteren kanaal
+
+  // Actief-rol: gaat weg bij /afwezig en komt terug bij /aanwezig
+  actiefRoleId: '',  // Actief-rol (leeg = geen)
+  // Non-actief-rol: komt automatisch bij /afwezig en gaat weg bij /aanwezig
+  nonActiefRoleId: '',  // Non-actief-rol (leeg = geen)
+
+  // ===== GANG RANGEN (laagste -> hoogste) =====
+  gangRoleId: '1582126144566730904', // La Rosa Nera (algemene gangrol voor alle leden)
+
+  // LRN Lead = leiding-rol met volledige rechten. Leiding = deze rol + managementRoleIds (zie hieronder).
+  leadRoleId: '1582137122201276478', // LRN Lead (volledige rechten; wordt automatisch gegeven vanaf leadFromRank)
+  leadFromRank: 'Subjefe',
+  ranks: [
+    { name: 'Recluta',       id: '1582129772660527155', emoji: '🥀' },
+    { name: 'La Sangre',     id: '1582129712157822976', emoji: '🩸' },
+    { name: 'El Sicario',    id: '1582129554171105420', emoji: '🔪' },
+    { name: 'La Mano Negra', id: '1582129612476125235', emoji: '🖤' },
+    { name: 'Teniente',      id: '1582129403121631272', emoji: '⚔️' },
+    { name: 'Caporegime',    id: '1582129181041361049', emoji: '🎖️' },
+    { name: 'Consigliere',   id: '1582129158769872998', emoji: '🕯️' },
+    { name: 'Subjefe',       id: '1582129114096074793', emoji: '🛡️' },
+    { name: 'El Jefe',       id: '1582128984093884466', emoji: '👑' },
+  ],
+
+  // ===== BEHEERRECHTEN =====
+  // Management: promo/demote/ontslagen/aangenomen/blacklist/ban/ticketpanel/etc.
+  managementRoleIds: [
+    '1582128984093884466', // El Jefe
+    '1582129114096074793', // Subjefe
+    '1318654897654333550', // * (hoogste rechten)
+    '1582117626899988480', // -- (volledige rechten, net als LRN Lead)
+  ],
+  // Staff: warn/mute/clear/tickets beheren/etc. Management heeft dit automatisch. Extra rollen die staff mogen zijn kun je hier toevoegen
+  // (bijv. Consigliere en Caporegime: zet hun rol-ID hieronder erbij).
+  staffRoleIds: [],
+  // Rol die iemand krijgt bij /blacklist (optioneel, laat leeg = geen rol)
+  blacklistRoleId: '',
+
+  // ===== KANALEN (kanaal-ID's, leeg = fallback naar het kanaal waar het commando is gebruikt) =====
+  channels: {
+    logs: '1582125820309147788',       // logs: alle bot-logs (aangenomen, ontslagen, porto, tickets, ...)
+    messageLogs: '',                   // message-logs: verwijderde/bewerkte berichten, voice, leden, bans (leeg = uit; zie messageLog hieronder)
+    commands: '',                      // /commands plaatst hier het commands-overzicht
+    porto: '1582122191212777605',      // porto: het "Gang Porto" paneel (wordt aangepast door /portochange)
+    regels: '1582122249039904769',     // regels voor gangleden (LRN-categorie): Regels + Onderwereld Regels
+    ledenlijst: '1582121357364437243', // ledenlijst (live bijgewerkt)
+    aangenomen: '',                    // logs bij /aangenomen en aannemen via sollicitatie (leeg = in het logs-kanaal)
+    ontslagen: '',                     // logs bij /ontslagen (leeg = in het logs-kanaal)
+    promoties: '',                     // /promo announcements (leeg = in het kanaal waar je het typt)
+    demoties: '',                      // /demote announcements (leeg = ook in het promotie-kanaal)
+    warns: '',                         // 1 vast overzicht-embed met alle actieve warns
+    afwezig: '',                       // afwezig-kanaal
+    afwezigOverzicht: '',              // 1 vast overzicht-embed van wie afwezig is
+    ticketLogs: '1582125770766024784', // ticket-transcript (transcripts van gesloten tickets)
+    tickets: '1582121284697850047',    // tickets: hier komt het ticketpanel (/ticketpanel zonder kanaal plaatst het hier)
+    blacklist: '1582121615964250352',  // blacklist (1 embed die wordt bijgewerkt)
+    gangregels: '1582122249039904769', // regels voor gangleden: rijden, rippen, ruzies
+    status: '1582120862046228670',     // status: sollicitatie-status paneel
+    welkom: '1582120194241986703',     // welkom: welkom-embed bij elke nieuwe member
+    leave: '1582120241042030672',      // leave: melding als iemand de server verlaat
+    changelog: '',                     // bot-updates: hier komen de changelogs (leeg = changelogs staan uit)
+  },
+
+  // Kanalen zonder eigen ID gebruiken het logs-kanaal als vangnet (alleen voor automatische meldingen)
+  logFallbackKeys: ['aangenomen', 'ontslagen'],
+
+  // ===== MESSAGE LOGS (messagelog.js) =====
+  messageLog: {
+    enabled: true,
+    contentIntent: true,     // zet op false als "Message Content Intent" NIET aan staat in het Developer Portal (dan zijn berichtteksten onzichtbaar)
+    ignoreBots: false,       // andere bots negeren (de bot zelf wordt altijd genegeerd)
+    ignoredChannels: [],     // kanaal-ID's die je niet gelogd wilt hebben
+    ignoredCategories: [],   // categorie-ID's (bijv. staff-categorie)
+    ignoredUsers: [],        // user-ID's
+    saveAttachments: true,   // bijlagen van verwijderde berichten opnieuw uploaden in de log
+    cacheSize: 5000,         // aantal berichten dat de bot onthoudt (nodig om verwijderde berichten terug te kunnen zien)
+    events: {
+      create: false,         // elk nieuw bericht loggen (erg druk) - standaard uit
+      delete: true, bulkDelete: true, edit: true, pin: true,
+      reactions: true, voice: true, members: true, bans: true,
+    },
+  },
+
+  // Fallback-categorie voor tickets zonder eigen categorie (category-ID, optioneel)
+  ticketCategoryId: '1582353982704189480',
+
+  // Ticket-categorieën in het dropdown-menu. categoryId = categorie waarin de tickets van dit type komen.
+  ticketTypes: [
+    { key: 'sollicitatie', label: 'Sollicitatie', description: 'Solliciteer bij La Rosa Nera', emoji: '📝', categoryId: '', form: true }, // categoryId = ID van de categorie waarin sollicitatie-tickets komen (leeg = geen categorie)
+    { key: 'partner', label: 'Partner', description: 'Vraag een partnership aan', emoji: '🤝', categoryId: '' }, // categorie voor partner-tickets
+    { key: 'drugs', label: 'Drugs in/verkoop', description: 'Drugs kopen of verkopen aan La Rosa Nera', emoji: '💊', categoryId: '', intro: 'Wil je drugs **kopen** of **verkopen**? Laat hieronder weten:\n> • In- of verkoop\n> • Welke drugs en hoeveel\n> • Jouw prijs / budget\n> • Wanneer en waar jullie kunnen afspreken\n\nEen lid van de leiding pakt dit zo snel mogelijk op.' },
+    { key: 'wapens', label: 'Wapens/ammo in/verkoop', description: 'Wapens of ammo kopen of verkopen', emoji: '🔫', categoryId: '', intro: 'Wil je wapens of ammo **kopen** of **verkopen**? Laat hieronder weten:\n> • In- of verkoop\n> • Welk wapen / welke ammo en hoeveel\n> • Jouw prijs / budget\n> • Wanneer en waar jullie kunnen afspreken\n\nEen lid van de leiding pakt dit zo snel mogelijk op.' },
+  ],
+
+  // FiveM server (optioneel, voor /serverstatus). Bijv: 'http://123.45.67.89:30120'
+  fivemUrl: '',
+};
+
+// Bij /ontslagen worden alle rang-rollen + de La Rosa Nera-rol verwijderd
+module.exports.dienstRoleIds = [...module.exports.ranks.map((r) => r.id), module.exports.gangRoleId, module.exports.leadRoleId, module.exports.actiefRoleId, module.exports.nonActiefRoleId].filter(Boolean);

@@ -1,0 +1,183 @@
+const { Events, ActivityType } = require('discord.js');
+const config = require('../config');
+const { register } = require('../loader');
+const { hasLevel, levelName, embed, E, sendToChannel, dm } = require('../utils');
+const db = require('../db');
+const { updateBlacklistPanel, buildWelkom, updateAfwezigPanel, updatePortoPanel, scheduleLedenlijst, isLedenRole } = require('../panels');
+const { handleMessage } = require('../prefix');
+
+let listeners = [];
+function on(client, event, fn) { (event === Events.ClientReady ? client.once(event, fn) : client.on(event, fn)); listeners.push([event, fn]); }
+function init(client) {
+on(client, Events.ClientReady, async (c) => {
+  console.log(`✅ Ingelogd als ${c.user.tag}`);
+  c.user.setActivity(config.serverName, { type: ActivityType.Watching });
+  try {
+    // Eenmalig automatisch resetten: wist oude rechten-instellingen (Serverinstellingen > Integraties) die commands voor Inwoners verbergen.
+    const firstReset = !db.data.commandsVisibleReset;
+    const n = await register(client.commands, { reset: !!config.resetCommands || firstReset });
+    if (firstReset) { db.data.commandsVisibleReset = true; db.save(); console.log('✅ Commands eenmalig gereset: nu zichtbaar voor iedereen.'); }
+    console.log(`✅ ${n} slash commands geregistreerd.`);
+  } catch (e) {
+    console.error('❌ Registreren van commands mislukt (klopt CLIENT_ID/GUILD_ID? Is de bot in de server?):', e.message);
+  }
+
+  // Afwezigheid-overzicht: plaatst/herstelt het bericht in het non-actief-kanaal (zonder commando)
+  updateAfwezigPanel(c).catch((e) => console.error('Afwezig-overzicht plaatsen mislukt:', e.message));
+  // Warn- en blacklist-overzicht (1 embed per kanaal): bestaande warns/blacklists meteen plaatsen, Warn 1/2-rollen synchroniseren, oude losse embeds opruimen
+  require('../modactions').startup(c).catch((e) => console.error('Warn/blacklist-overzicht opstarten mislukt:', e.message));
+  // Porto-bericht ook meteen bijwerken zodat de knop eronder verschijnt
+  updatePortoPanel(c).catch((e) => console.error('Porto-paneel bijwerken mislukt:', e.message));
+
+  // Afwezigheid automatisch laten aflopen: de dag NA de einddatum ("tot") wordt iemand weer aanwezig (Actief erbij, Non-actief eraf)
+  const parseNL = (t) => { const m = /^(\d{1,2})[-/. ](\d{1,2})[-/. ](\d{4})$/.exec(String(t).trim()); return m ? Date.UTC(+m[3], +m[2] - 1, +m[1]) : null; };
+  const todayAms = () => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'numeric', year: 'numeric' }).formatToParts(new Date()).map((x) => [x.type, +x.value])); return Date.UTC(p.year, p.month - 1, p.day); };
+  let expiringAbsent = false;
+  const expireAbsent = async () => {
+    if (expiringAbsent) return; expiringAbsent = true;
+    try {
+      const today = todayAms();
+      const done = db.getAbsent().filter((a) => { const t = parseNL(a.tot); return t !== null && t < today; });
+      if (!done.length) return;
+      const g = c.guilds.cache.get(config.guildId);
+      for (const a of done) {
+        db.removeAbsent(a.userId);
+        const m = g ? await g.members.fetch(a.userId).catch(() => null) : null;
+        if (m) {
+          if (config.actiefRoleId) await m.roles.add(config.actiefRoleId, 'Afwezigheid verlopen').catch(() => {});
+          if (config.nonActiefRoleId) await m.roles.remove(config.nonActiefRoleId, 'Afwezigheid verlopen').catch(() => {});
+          dm(m.user, embed('✅ Je afwezigheid is verlopen', `Je afwezigheid tot **${a.tot}** is afgelopen. Je staat weer als **actief** en bent weer aanwezig.\nBen je nog niet terug? Meld je opnieuw afwezig in het afwezig-kanaal.`, config.logColor));
+        }
+        sendToChannel(c, 'logs', { embeds: [embed('✅ Afwezigheid verlopen', `<@${a.userId}> was afwezig tot **${a.tot}** en is automatisch weer aanwezig gezet.`, config.logColor)] });
+      }
+      await updateAfwezigPanel(c).catch((e) => console.error('Afwezig-overzicht bijwerken mislukt:', e.message));
+    } finally { expiringAbsent = false; }
+  };
+  expireAbsent();
+  setInterval(expireAbsent, 60 * 1000);
+
+  // Tijdelijke blacklists (/blacklist met duur) laten verlopen
+  const expire = async () => {
+    const expired = db.takeExpiredBlacklist();
+    // Lijst bijwerken als er iets verliep, of als er tijdelijke blacklists staan (resterende tijd loopt af)
+    if (expired.length) updateBlacklistPanel(c).catch(() => {});
+    for (const id of expired) {
+      if (config.blacklistRoleId) {
+        const m = await c.guilds.cache.get(config.guildId)?.members.fetch(id).catch(() => null);
+        if (m) await m.roles.remove(config.blacklistRoleId, 'Blacklist verlopen').catch(() => {});
+      }
+      const u = await c.users.fetch(id).catch(() => null);
+      if (u && !u.bot) dm(u, embed('✅ Je blacklist is verlopen', `**Server:** ${config.serverName}\n\nJe staat niet meer op de blacklist. Je kunt weer tickets openen en solliciteren.`, config.logColor));
+      sendToChannel(c, 'logs', { embeds: [embed('✅ Blacklist verlopen', `<@${id}> staat niet meer op de blacklist.`, config.logColor)] });
+    }
+  };
+  expire();
+  setInterval(expire, 15 * 1000); // elke 15s: verloopt een blacklist, dan direct bijwerken
+  setInterval(() => { if (db.getBlacklist().some((b) => b.until)) updateBlacklistPanel(c).catch(() => {}); }, 10 * 60 * 1000); // resterende tijd verversen
+
+  // Ledenlijst/status meteen bijwerken bij opstarten (rollen kunnen veranderd zijn terwijl de bot uit stond) + vangnet elke 15 min
+  const guild = c.guilds.cache.get(config.guildId);
+  if (guild) {
+    scheduleLedenlijst(c, guild, 5000);
+    setInterval(() => scheduleLedenlijst(c, guild, 0), 15 * 60 * 1000);
+  }
+});
+
+// Nieuwe member: welkom-embed (Inwoner-rol volgt na het accepteren van de regels)
+on(client, Events.GuildMemberAdd, async (member) => {
+  if (member.guild.id !== config.guildId) return;
+
+  // Inwoner-rol wordt NIET meer automatisch gegeven: dat gebeurt pas na de knop in het regels-kanaal (verify.js)
+
+  try {
+    if (!config.channels.welkom) return;
+    const ch = await client.channels.fetch(config.channels.welkom).catch(() => null);
+    if (ch) await ch.send({ embeds: [buildWelkom(member)] });
+  } catch (err) { console.error('Welkom-bericht mislukt:', err.message); }
+});
+
+// Lid verlaat de server: afwezigheid wissen zodat het overzicht klopt
+on(client, Events.GuildMemberRemove, (member) => {
+  if (member.guild.id !== config.guildId) return;
+  if (db.removeAbsent(member.id)) updateAfwezigPanel(client).catch(() => {});
+});
+
+// ===== Realtime panelen: ledenlijst + sollicitatie-status werken zichzelf bij (geen /refresh nodig) =====
+// Rol erbij/eraf (ook handmatig in Discord), lid vertrekt, of een rang-rol wordt hernoemd/verwijderd.
+on(client, Events.GuildMemberUpdate, (oldM, newM) => {
+  if (newM.guild.id !== config.guildId) return;
+  if (oldM.partial) return scheduleLedenlijst(client, newM.guild); // oude rollen onbekend: voor de zekerheid bijwerken
+  const a = [...oldM.roles.cache.keys()].filter(isLedenRole).sort().join();
+  const b = [...newM.roles.cache.keys()].filter(isLedenRole).sort().join();
+  if (a !== b) scheduleLedenlijst(client, newM.guild);
+});
+on(client, Events.GuildMemberRemove, (member) => {
+  if (member.guild.id !== config.guildId) return;
+  scheduleLedenlijst(client, member.guild);
+});
+
+// Gangmember verlaat de Discord: automatisch een ontslagen-embed (reden: Discord verlaten)
+// Na /ontslagen zijn de gang-rollen al weg, dus dan komt hier geen dubbele melding.
+on(client, Events.GuildMemberRemove, (member) => {
+  if (member.guild.id !== config.guildId) return;
+  const gangIds = [config.gangRoleId, config.leadRoleId, ...config.ranks.map((r) => r.id)].filter(Boolean);
+  const roles = [...member.roles.cache.values()].filter((r) => gangIds.includes(r.id));
+  if (!roles.length) return;
+  const rank = [...config.ranks].reverse().find((r) => member.roles.cache.has(r.id));
+  const e = embed('📤 Ontslagen', `**Speler:** <@${member.id}> (\`${member.user?.username || member.id}\`)\n**Vorige rang:** ${rank ? rank.name : 'geen'}\n**Door:** Automatisch (bot)\n**Reden:** Discord verlaten\n**Verwijderde rollen:** ${roles.map((r) => r.name).join(', ')}`);
+  sendToChannel(client, 'ontslagen', { embeds: [e] });
+});
+// Lid verlaat de server: melding in het leave-kanaal (config.channels.leave)
+on(client, Events.GuildMemberRemove, (member) => {
+  if (member.guild.id !== config.guildId || !config.channels.leave) return;
+  const u = member.user;
+  const rank = [...config.ranks].reverse().find((r) => member.roles?.cache?.has(r.id));
+  const e = embed('🥀 Een roos is verwelkt', `${u} (\`${u.username}\`) heeft **La Rosa Nera** verlaten.`, config.darkColor)
+    .setThumbnail(u.displayAvatarURL({ size: 256 }))
+    .addFields(
+      { name: '📊 Totaal aantal leden', value: String(member.guild.memberCount), inline: true },
+      { name: '📅 Datum', value: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Amsterdam' }), inline: true },
+      ...(rank ? [{ name: 'Laatste rang', value: `${rank.emoji} ${rank.name}`, inline: true }] : []),
+    );
+  sendToChannel(client, 'leave', { embeds: [e] });
+});
+on(client, Events.GuildRoleUpdate, (oldR, newR) => {
+  if (newR.guild.id === config.guildId && isLedenRole(newR.id) && oldR.name !== newR.name) scheduleLedenlijst(client, newR.guild);
+});
+on(client, Events.GuildRoleDelete, (role) => {
+  if (role.guild.id === config.guildId && isLedenRole(role.id)) scheduleLedenlijst(client, role.guild);
+});
+
+on(client, Events.MessageCreate, (message) => handleMessage(message, client));
+
+on(client, Events.InteractionCreate, async (i) => {
+  try {
+    if (!i.inGuild()) return;
+    if (i.isAutocomplete()) {
+      const c = client.commands.get(i.commandName);
+      if (c?.autocomplete) await c.autocomplete(i);
+      return;
+    }
+    if (i.isChatInputCommand()) {
+      const cmd = client.commands.get(i.commandName);
+      if (!cmd) return;
+      if (!hasLevel(i.member, cmd.level)) {
+        return i.reply({ embeds: [embed('⛔ Geen toegang', `Je hebt geen permissie om \`/${i.commandName}\` te gebruiken.\nVereist: **${levelName(cmd.level)}**.`)], flags: E });
+      }
+      return await cmd.execute(i, client);
+    }
+    if (i.isButton() || i.isStringSelectMenu() || i.isUserSelectMenu() || i.isModalSubmit()) {
+      const h = client.components.find((c) => c.match(i.customId));
+      if (h) return await h.execute(i, client);
+    }
+  } catch (err) {
+    console.error(err);
+    const msg = { content: '❌ Er ging iets mis bij het uitvoeren hiervan. Check de console.', flags: E };
+    if (i.replied || i.deferred) i.followUp(msg).catch(() => {});
+    else i.reply(msg).catch(() => {});
+  }
+});
+
+}
+function destroy(client) { for (const [event, fn] of listeners) client.removeListener(event, fn); listeners = []; }
+module.exports = { init, destroy };

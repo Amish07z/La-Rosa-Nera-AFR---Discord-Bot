@@ -1,0 +1,60 @@
+[
+  {
+    "id": "2026-11-13-la-rosa-nera-bot-live",
+    "version": "1.0.0",
+    "date": "2026-11-13",
+    "title": "De La Rosa Nera-bot is live",
+    "summary": "Alle functies van La Rosa Nera-bot staan klaar. Vanaf nu houden we hier bij wat er nieuw is.",
+    "added": [
+      "**Rangen & personeel:** `/aangenomen`, `/ontslagen`, `/promo` en `/demote` met automatische rang-, lead- en bijnaamrollen",
+      "**Live panelen:** ledenlijst, sollicitatie-status, gang-porto en afwezig-overzicht werken zichzelf bij",
+      "**Tickets:** sollicitatie, partner-tickets en transcripts bij het sluiten",
+      "**Moderatie:** warns, blacklist (ook tijdelijk), ban, kick, timeout en purge, ook als `!` / `?` commando",
+      "**Meldingen in je DM** bij een timeout, unban en wanneer je blacklist wordt opgeheven",
+      "**Regels accepteren:** nieuwe leden krijgen pas toegang nadat ze op de knop drukken",
+      "**Beveiliging:** anti-nuke met automatisch herstel en een log van alle serveracties"
+    ]
+  },
+  {
+    "id": "2026-11-18-porto-afwezig",
+    "version": "1.1.0",
+    "date": "2026-11-18",
+    "title": "Porto-knop, afwezig-menu & automatische afmeldingen",
+    "summary": "Porto aanpassen en afwezig melden kan nu met één klik in het kanaal zelf, en de bot ruimt verlopen afwezigheid en vertrekkende leden automatisch op.",
+    "added": [
+      "**Porto aanpassen met een knop:** onder het porto-bericht staat nu een knop waarmee de leiding (Subjefe of hoger) de frequentie direct kan wijzigen, `/portochange` blijft ook werken",
+      "**Afwezig-menu:** onder het afwezig-overzicht kunnen alle La Rosa Nera-leden via een keuzemenu afwezig melden, hun afwezigheid aanpassen of annuleren",
+      "**Automatisch weer aanwezig:** de dag na je einddatum zet de bot je zelf terug op Actief en krijg je een melding in je DM",
+      "**Automatische ontslagmelding:** verlaat een gangmember de Discord, dan verschijnt er vanzelf een ontslagen-embed met reden *Discord verlaten*"
+    ],
+    "improved": [
+      "Het porto-bericht wordt bij het opstarten van de bot meteen bijgewerkt, zodat de knop altijd zichtbaar is",
+      "Bij een aangepaste afwezigheid wordt het originele bericht bewaard en zie je in de log wat er eerst stond en wat het nu is",
+      "Het afwezig-menu zet zichzelf na elke keuze terug, zodat je meteen opnieuw kunt kiezen"
+    ],
+    "fixed": [
+      "Een einddatum vóór de startdatum bij afwezig melden wordt nu netjes geweigerd",
+      "Je krijgt een duidelijke waarschuwing als je Actief/Non-actief-rol niet gewisseld kon worden"
+    ],
+    "notes": [
+      "Bestanden gewijzigd: commands/staff.js (porto-knop, afwezig-menu/modals), events/core.js (porto-paneel bij opstart, auto-verlopen afwezigheid, GuildMemberRemove), panels.js (knop/menu-componenten)",
+      "Let op: in de GitHub-zip staan dubbele losse bestanden in de hoofdmap (o.a. staff.js, core.js, tickets.js); de bot laadt alleen commands/ en events/"
+    ]
+  },
+  {
+    "id": "2026-11-18-warn-blacklist-overzicht",
+    "version": "1.2.0",
+    "date": "2026-11-18",
+    "title": "Live warn- en blacklist-overzicht met knoppen",
+    "summary": "Alle actieve warns en blacklists staan nu in één embed per kanaal dat zichzelf bijwerkt, met knoppen voor de leiding.",
+    "added": [
+      "**Warn-overzicht:** in het warn-kanaal staat 1 embed met wie een warn heeft, welke warn het is en de reden, live bijgewerkt",
+      "**Warn 1- en Warn 2-rol:** worden automatisch gegeven bij een warn en weggehaald bij het intrekken",
+      "**Knoppen voor Subjefe+:** onder beide overzichten kun je een warn geven of intrekken, of iemand blacklisten of van de lijst halen"
+    ],
+    "improved": [
+      "**Blacklist-overzicht:** blijft 1 embed in het blacklist-kanaal en past zich meteen aan, ook bij heel veel mensen",
+      "**Opgeruimd:** losse warn-meldingen in het warn-kanaal verdwijnen, alleen het overzicht blijft staan"
+    ]
+  }
+]
