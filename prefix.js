@@ -1,4 +1,5 @@
-// Prefix-commando's (! en ?): ban, unban, kick, timeout/mute, untimeout/unmute, purge, slowmode
+// Prefix-commando's (! en ?): ban, unban, kick, timeout/mute, untimeout/unmute, purge, slowmode.
+// Alle overige commando's (warn, blacklist, aangenomen, ...) worden doorgegeven aan prefixbridge.js
 const { PermissionFlagsBits } = require('discord.js');
 const config = require('./config');
 const { isFullAccess, hasLevel, levelName, embed, invalidateBans, markDm } = require('./utils');
@@ -58,7 +59,8 @@ async function handleMessage(message, client) {
   const [rawName, ...args] = content.slice(1).trim().split(/\s+/);
   const name = (rawName || '').toLowerCase();
   const cmd = ALIAS[name] || name;
-  if (!COMMANDS.includes(cmd)) return;
+  // Alle andere bot-commando's (warn, blacklist, aangenomen, promo, ...) lopen via de prefix-brug naar hun slash-versie
+  if (!COMMANDS.includes(cmd)) return require('./prefixbridge').handle(message, client, prefix).catch((e) => console.error('Prefix-brug error:', e));
 
   const reply = (t) => message.reply({ content: t, allowedMentions: { repliedUser: false } }).catch(() => {});
   const fail = (t) => reply(`❌ ${t}`);
