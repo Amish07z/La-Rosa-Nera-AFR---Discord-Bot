@@ -125,7 +125,7 @@ module.exports = {
     ontslagen: '',                     // logs bij /ontslagen (leeg = in het logs-kanaal)
     promoties: '',                     // /promo announcements (leeg = in het kanaal waar je het typt)
     demoties: '',                      // /demote announcements (leeg = ook in het promotie-kanaal)
-    warns: '',                         // 1 vast overzicht-embed met alle actieve warns
+    warns: '1582937361929736362',      // 1 vast overzicht-embed met alle actieve warns
     afwezig: '1582123864412917880',    // afwezig-kanaal
     afwezigOverzicht: '1582123864412917880', // 1 vast overzicht-embed van wie afwezig is (met keuzemenu)
     ticketLogs: '1582125770766024784', // ticket-transcript (transcripts van gesloten tickets)
