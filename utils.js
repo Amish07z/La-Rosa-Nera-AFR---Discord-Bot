@@ -94,14 +94,16 @@ async function setGangNick(member, on, reason) {
   } catch { return false; }
 }
 
-// Plaatst in het ingestelde kanaal, anders publiek in het huidige kanaal
+// Plaatst de embed als normaal, blijvend kanaalbericht (zichtbaar voor iedereen).
+// De slashcommand-uitvoerder krijgt alleen een privébevestiging.
 async function announce(i, client, key, emb, content) {
+  const payload = { ...(content ? { content } : {}), embeds: [emb] };
   const id = config.channels[key];
-  if (id) {
-    const msg = await sendToChannel(client, key, { content, embeds: [emb] });
-    if (msg) { const response = { content: `✅ Geplaatst in <#${id}>.`, flags: E }; return (i.deferred || i.replied) ? i.editReply(response) : i.reply(response); }
-  }
-  const response = { content, embeds: [emb] };
+  let msg = id ? await sendToChannel(client, key, payload) : null;
+  if (!msg && i.channel?.isTextBased()) msg = await i.channel.send(payload).catch(() => null);
+  const response = msg
+    ? { content: `✅ Embed geplaatst in ${msg.channelId === i.channelId ? 'dit kanaal' : `<#${msg.channelId}>`}.`, flags: E }
+    : { content: '⚠️ De embed kon niet in een kanaal worden geplaatst. Controleer of de bot berichten en embeds mag versturen.', flags: E };
   return (i.deferred || i.replied) ? i.editReply(response) : i.reply(response);
 }
 

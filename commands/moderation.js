@@ -8,18 +8,21 @@ const { doWarn, doRemoveWarn, doBlacklist, doUnblacklist } = require('../modacti
 const commands = [];
 const ts = (d) => `<t:${Math.floor(d / 1000)}:d>`;
 const overviewChannel = (i) => [config.channels.warns, config.channels.blacklist].includes(i.channelId);
-// Warn/intrekken duurt even (DM, rollen): eerst "deferren" zodat Discord niet op time-out gaat. Publiek zoals vroeger, behalve in de overzicht-kanalen
-// (daar blijft alleen het overzicht-embed staan, dus is de bevestiging alleen voor jou zichtbaar). Fouten zijn altijd alleen voor jou.
-async function replyResult(i, work) {
-  const hide = overviewChannel(i);
-  await i.deferReply(hide ? { flags: E } : {});
+// Warn/intrekken duurt even: defer direct om de Discord-timeout te voorkomen.
+// Succes-embeds worden als gewone kanaalberichten geplaatst en verdwijnen niet.
+// Alleen de uitvoerder krijgt een privébevestiging; fouten blijven privé.
+async function replyResult(i, client, key, work) {
+  await i.deferReply({ flags: E });
   const res = await work();
-  if (res.error) {
-    if (hide) return i.editReply(res.error);
-    await i.deleteReply().catch(() => {});
-    return i.followUp({ content: res.error, flags: E });
-  }
-  return i.editReply({ embeds: [res.embed] });
+  if (res.error) return i.editReply({ content: res.error });
+  const payload = { embeds: [res.embed] };
+  const msg = await (config.channels[key]
+    ? sendToChannel(client, key, payload)
+    : Promise.resolve(null));
+  const posted = msg || (i.channel?.isTextBased() ? await i.channel.send(payload).catch(() => null) : null);
+  return i.editReply({ content: posted
+    ? `✅ Embed geplaatst in ${posted.channelId === i.channelId ? 'dit kanaal' : `<#${posted.channelId}>`}.`
+    : '⚠️ De embed kon niet in een kanaal worden geplaatst. Controleer de botpermissies.' });
 }
 
 // ---------- /warn <nummer> <user> <reden> ----------
@@ -30,7 +33,7 @@ commands.push({
     .addUserOption((o) => o.setName('user').setDescription('Wie krijgt de warn?').setRequired(true))
     .addStringOption((o) => o.setName('reden').setDescription('Reden van de warn').setRequired(true)),
   async execute(i, client) {
-    return replyResult(i, () => doWarn(i, client, { user: i.options.getUser('user'), nummer: i.options.getInteger('nummer'), reden: i.options.getString('reden') }));
+    return replyResult(i, client, 'warns', () => doWarn(i, client, { user: i.options.getUser('user'), nummer: i.options.getInteger('nummer'), reden: i.options.getString('reden') }));
   },
 });
 
@@ -86,7 +89,7 @@ commands.push({
     const nummer = i.options.getInteger('nummer');
     const reden = i.options.getString('reden');
     if (!id) return i.reply({ content: 'Kies een speler uit de lijst.', flags: E });
-    return replyResult(i, () => doRemoveWarn(i, client, { userId: id, nummer, reden }));
+    return replyResult(i, client, 'warns', () => doRemoveWarn(i, client, { userId: id, nummer, reden }));
   },
 });
 
