@@ -7,7 +7,7 @@ fs.mkdirSync(DIR, { recursive: true });
 const FILE = path.join(DIR, 'data.json');
 
 let data = {
-  warns: [], nextWarnId: 1, blacklist: {}, absences: [], absent: {}, hired: {}, tickets: {},  // absences = logboek, absent = wie nu afwezig staat
+  warns: [], nextWarnId: 1, blacklist: {}, absences: [], absent: {}, hired: {}, dismissals: {}, tickets: {},  // absences = logboek, absent = wie nu afwezig staat
   porto: null,            // { frequentie, changedAt } - de gang-porto
   maxMembers: config.maxMembers || 0,
   statusMode: 'auto',     // sollicitatie-status: auto | open | bijna | vol
@@ -89,6 +89,9 @@ module.exports = {
   // ----- aangenomen-datum per lid (voor /memberinfo) -----
   setHired(userId, info) { data.hired ||= {}; data.hired[userId] = info; save(); },
   getHired: (userId) => (data.hired || {})[userId] || null,
+  // ----- ontslaghistorie (blijft bewaard na heraanname) -----
+  setDismissal(userId, info) { data.dismissals ||= {}; data.dismissals[userId] = info; save(); },
+  getDismissal: (userId) => (data.dismissals || {})[userId] || null,
   // ----- tickets -----
   setTicket(channelId, t) { data.tickets[channelId] = t; save(); },
   deleteTicket(channelId) { delete data.tickets[channelId]; save(); },

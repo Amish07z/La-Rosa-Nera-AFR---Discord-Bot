@@ -77,6 +77,7 @@ module.exports = {
 
   // ===== GANG RANGEN (laagste -> hoogste) =====
   gangRoleId: '1582126144566730904', // La Rosa Nera (algemene gangrol voor alle leden)
+  ontslagenRoleId: '1582938678748123286', // Automatisch bij ontslag; verwijderd bij heraannemen
 
   // LRN Lead = leiding-rol met volledige rechten. Leiding = deze rol + managementRoleIds (zie hieronder).
   leadRoleId: '1582137122201276478', // LRN Lead (volledige rechten; wordt automatisch gegeven vanaf leadFromRank)

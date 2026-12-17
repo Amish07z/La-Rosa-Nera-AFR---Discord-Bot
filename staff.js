@@ -96,6 +96,7 @@ commands.push({
     const opm = i.options.getString('reden');
     const m = await getMember(i, user); if (!m) return;
     if (user.bot) return deny(i, 'Je kunt geen bots aannemen.');
+    const eerdereOntslag = db.getDismissal(user.id);
     if (rankIdx(m) !== -1) return deny(i, `${user} heeft al een rang (**${ranks[rankIdx(m)].name}**). Gebruik /promo of /demote.`);
     if (!(myIdx(i) > idx)) return deny(i, 'Je kunt alleen rangen geven die lager zijn dan je eigen rang.');
 
@@ -105,6 +106,8 @@ commands.push({
     const lc = leadChange(i, m, idx);
     const toAdd = [gang, rank, ...(lc?.add ? [lc.role] : [])];
     if (!(await checkRoles(i, toAdd))) return;
+    const ontslagenRol = config.ontslagenRoleId ? i.guild.roles.cache.get(config.ontslagenRoleId) : null;
+    if (ontslagenRol && m.roles.cache.has(ontslagenRol.id) && !(await checkRoles(i, [ontslagenRol]))) return;
 
     // Max gangleden (alleen actief als ingesteld met /editmax)
     const max = db.data.maxMembers;
@@ -114,13 +117,15 @@ commands.push({
     }
 
     await m.roles.add(toAdd, `Aangenomen door ${i.user.tag}`);
+    if (ontslagenRol && m.roles.cache.has(ontslagenRol.id)) await m.roles.remove(ontslagenRol, `Opnieuw aangenomen door ${i.user.tag}`);
     db.setHired(user.id, { date: Date.now(), by: i.user.id, rank: rank.name });
     const nickOk = await setGangNick(m, true, `Aangenomen door ${i.user.tag}`);
-    const e = embed('🌹 Welkom bij La Rosa Nera!', `Gefeliciteerd ${user}, je bent aangenomen!\n\n**Rang:** ${rank}${leadText(lc)}\n**Aangenomen door:** ${i.user}\n**Reden:** ${opm}`, config.logColor);
+    const waarschuwingOntslag = eerdereOntslag ? `\n\n⚠️ **LET OP — EERDER ONTSLAGEN**\nDit lid is eerder ontslagen op <t:${Math.floor(eerdereOntslag.date / 1000)}:F> door <@${eerdereOntslag.by}>.\n**Reden destijds:** ${eerdereOntslag.reason}` : '';
+    const e = embed('🌹 Welkom bij La Rosa Nera!', `Gefeliciteerd ${user}, je bent aangenomen!\n\n**Rang:** ${rank}${leadText(lc)}\n**Aangenomen door:** ${i.user}\n**Reden:** ${opm}${waarschuwingOntslag}`, config.logColor);
     await dm(user, e);
     await announce(i, client, 'aangenomen', e, `${user}`);
     if (!nickOk) i.followUp({ content: `⚠️ De bijnaam van ${user} kon niet worden aangepast (bot-rol te laag, of de bot mist de permissie *Bijnamen beheren*). Pas hem handmatig aan naar \`${config.namePrefix}naam\`.`, flags: E }).catch(() => {});
-    logAction(client, i, '✅ Aangenomen', `${user} aangenomen als **${rank.name}**.\nReden: ${opm}`);
+    logAction(client, i, '✅ Aangenomen', `${user} aangenomen als **${rank.name}**.\nReden: ${opm}${eerdereOntslag ? `\n⚠️ Eerder ontslagen: ${eerdereOntslag.reason}` : ''}`);
     scheduleLedenlijst(client, i.guild);
   },
 });
@@ -142,8 +147,13 @@ commands.push({
     const roles = config.dienstRoleIds.map((id) => i.guild.roles.cache.get(id)).filter((r) => r && m.roles.cache.has(r.id));
     if (!roles.length) return deny(i, `${user} heeft geen gangrollen.`);
     if (!(await checkRoles(i, roles))) return;
+    const ontslagenRol = config.ontslagenRoleId ? i.guild.roles.cache.get(config.ontslagenRoleId) : null;
+    if (config.ontslagenRoleId && !ontslagenRol) return deny(i, 'De ingestelde rol Ontslagen ganglid bestaat niet. Controleer ontslagenRoleId in config.js.');
+    if (ontslagenRol && !m.roles.cache.has(ontslagenRol.id) && !(await checkRoles(i, [ontslagenRol]))) return;
 
     await m.roles.remove(roles, `Ontslagen door ${i.user.tag}: ${reden}`);
+    if (ontslagenRol && !m.roles.cache.has(ontslagenRol.id)) await m.roles.add(ontslagenRol, `Ontslagen door ${i.user.tag}: ${reden}`);
+    db.setDismissal(user.id, { date: Date.now(), by: i.user.id, reason: reden, previousRank: cur !== -1 ? ranks[cur].name : 'geen' });
     await ensureInwoner(i, m, 'Ontslagen: terug naar Inwoner');
     const nickOk = await setGangNick(m, false, `Ontslagen door ${i.user.tag}`);
     const e = embed('📤 Ontslagen', `**Speler:** ${user}\n**Vorige rang:** ${cur !== -1 ? ranks[cur].name : 'geen'}\n**Door:** ${i.user}\n**Reden:** ${reden}\n**Verwijderde rollen:** ${roles.map((r) => r.name).join(', ')}`);

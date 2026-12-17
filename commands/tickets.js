@@ -237,7 +237,10 @@ components.push({
     const rank = i.guild.roles.cache.get(start.id);
     const gang = i.guild.roles.cache.get(config.gangRoleId);
     if (!rank || !gang) return warn('⚠️ Een rol uit config.js bestaat niet in deze server.');
-    for (const r of [rank, gang]) if (!canManageRole(i.guild, r)) return warn(`⚠️ Ik kan de rol **${r.name}** niet beheren. Zet de bot-rol boven deze rol.`);
+    const ontslagenRol = config.ontslagenRoleId ? i.guild.roles.cache.get(config.ontslagenRoleId) : null;
+    if (config.ontslagenRoleId && !ontslagenRol) return warn('⚠️ De ingestelde rol Ontslagen ganglid bestaat niet. Controleer config.js.');
+    for (const r of [rank, gang, ...(ontslagenRol && m.roles.cache.has(ontslagenRol.id) ? [ontslagenRol] : [])]) if (!canManageRole(i.guild, r)) return warn(`⚠️ Ik kan de rol **${r.name}** niet beheren. Zet de bot-rol boven deze rol.`);
+    const eerdereOntslag = db.getDismissal(m.id);
     if (config.ranks.some((r) => m.roles.cache.has(r.id))) return warn(`⚠️ ${m} heeft al een gang-rang.`);
     if (db.data.maxMembers > 0) {
       const count = await gangCount(i.guild);
@@ -245,16 +248,18 @@ components.push({
     }
 
     await m.roles.add([gang, rank], `Sollicitatie aangenomen door ${i.user.tag}`);
+    if (ontslagenRol && m.roles.cache.has(ontslagenRol.id)) await m.roles.remove(ontslagenRol, `Opnieuw aangenomen door ${i.user.tag}`);
     db.setHired(m.id, { date: Date.now(), by: i.user.id, rank: start.name });
     const nickOk = await setGangNick(m, true, `Aangenomen door ${i.user.tag}`);
     await i.message.edit({ embeds: [reviewedEmbed(i.message, config.logColor, `✅ Aangenomen door ${i.user}`)], components: [reviewButtons(true)] });
 
-    const e = embed('🌹 Welkom bij La Rosa Nera!', `Gefeliciteerd ${m}, je bent aangenomen!\n\n**Rang:** ${rank}\n**Aangenomen door:** ${i.user}`, config.logColor);
+    const waarschuwingOntslag = eerdereOntslag ? `\n\n⚠️ **LET OP — EERDER ONTSLAGEN**\nDit lid is eerder ontslagen op <t:${Math.floor(eerdereOntslag.date / 1000)}:F> door <@${eerdereOntslag.by}>.\n**Reden destijds:** ${eerdereOntslag.reason}` : '';
+    const e = embed('🌹 Welkom bij La Rosa Nera!', `Gefeliciteerd ${m}, je bent aangenomen!\n\n**Rang:** ${rank}\n**Aangenomen door:** ${i.user}${waarschuwingOntslag}`, config.logColor);
     await dm(m.user, e);
     await i.channel.send({ content: `${m}`, embeds: [e] });
     await sendToChannel(client, 'aangenomen', { content: `${m}`, embeds: [e] });
     if (!nickOk) warn(`⚠️ De bijnaam van ${m} kon niet worden aangepast. Zet hem handmatig op \`${config.namePrefix}naam\`.`);
-    logAction(client, i, '✅ Aangenomen', `${m} aangenomen via sollicitatie als **${start.name}**.`);
+    logAction(client, i, '✅ Aangenomen', `${m} aangenomen via sollicitatie als **${start.name}**.${eerdereOntslag ? `\n⚠️ Eerder ontslagen: ${eerdereOntslag.reason}` : ''}`);
     scheduleLedenlijst(client, i.guild);
   },
 });
