@@ -99,9 +99,10 @@ async function announce(i, client, key, emb, content) {
   const id = config.channels[key];
   if (id) {
     const msg = await sendToChannel(client, key, { content, embeds: [emb] });
-    if (msg) return i.reply({ content: `✅ Geplaatst in <#${id}>.`, flags: E });
+    if (msg) { const response = { content: `✅ Geplaatst in <#${id}>.`, flags: E }; return (i.deferred || i.replied) ? i.editReply(response) : i.reply(response); }
   }
-  return i.reply({ content, embeds: [emb] });
+  const response = { content, embeds: [emb] };
+  return (i.deferred || i.replied) ? i.editReply(response) : i.reply(response);
 }
 
 // Onthoudt wie net een moderatie-DM kreeg, zodat notify.js niet dubbel meldt

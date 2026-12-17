@@ -17,13 +17,13 @@ const rankRole = (i, n) => i.guild.roles.cache.get(ranks[n].id);
 
 async function getMember(i, user) {
   const m = await i.guild.members.fetch(user.id).catch(() => null);
-  if (!m) await i.reply({ content: 'Speler niet gevonden in de server.', flags: E });
+  if (!m) { const msg = { content: 'Speler niet gevonden in de server.', flags: E }; if (i.deferred || i.replied) await i.followUp(msg).catch(() => {}); else await i.reply(msg); }
   return m;
 }
 async function checkRoles(i, roles) {
   for (const r of roles.filter(Boolean)) {
     if (!canManageRole(i.guild, r)) {
-      await i.reply({ content: `Ik kan de rol **${r.name}** niet beheren. Zet de bot-rol in Serverinstellingen > Rollen **boven** deze rol.`, flags: E });
+      const msg = { content: `Ik kan de rol **${r.name}** niet beheren. Zet de bot-rol in Serverinstellingen > Rollen **boven** deze rol.`, flags: E }; if (i.deferred || i.replied) await i.editReply(msg); else await i.reply(msg);
       return false;
     }
   }
@@ -79,7 +79,7 @@ function rankAutocomplete(mode) {
     return i.respond(list.slice(0, 25));
   };
 }
-const deny = (i, msg) => i.reply({ content: `⛔ ${msg}`, flags: E });
+const deny = (i, msg) => (i.deferred || i.replied ? i.editReply({ content: `⛔ ${msg}`, flags: E }) : i.reply({ content: `⛔ ${msg}`, flags: E }));
 
 // ---------- /aangenomen ----------
 commands.push({
@@ -90,6 +90,7 @@ commands.push({
     .addIntegerOption((o) => o.setName('rang').setDescription('Kies de rang waarmee de speler start').setRequired(true).setAutocomplete(true))
     .addStringOption((o) => o.setName('reden').setDescription('Reden / opmerking').setRequired(true)),
   async execute(i, client) {
+    await i.deferReply({ flags: E });
     const user = i.options.getUser('user');
     const idx = i.options.getInteger('rang');
     if (!ranks[idx]) return deny(i, 'Kies een rang uit de dropdown.');
@@ -132,6 +133,7 @@ commands.push({
     .addUserOption((o) => o.setName('user').setDescription('Speler').setRequired(true))
     .addStringOption((o) => o.setName('reden').setDescription('Reden').setRequired(true)),
   async execute(i, client) {
+    await i.deferReply({ flags: E });
     const user = i.options.getUser('user');
     const reden = i.options.getString('reden');
     const m = await getMember(i, user); if (!m) return;
@@ -166,6 +168,7 @@ function stepCommand(kind) {
       .addUserOption((o) => o.setName('user').setDescription('Speler').setRequired(true))
       .addStringOption((o) => o.setName('reden').setDescription(up ? 'Reden / felicitatie' : 'Reden').setRequired(true)),
     async execute(i, client) {
+      await i.deferReply({ flags: E });
       const user = i.options.getUser('user');
       const reden = i.options.getString('reden');
       const stappen = i.options.getInteger('stappen');
