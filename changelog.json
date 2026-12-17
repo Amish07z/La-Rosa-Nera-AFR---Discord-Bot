@@ -56,5 +56,24 @@
       "**Blacklist-overzicht:** blijft 1 embed in het blacklist-kanaal en past zich meteen aan, ook bij heel veel mensen",
       "**Opgeruimd:** losse warn-meldingen in het warn-kanaal verdwijnen, alleen het overzicht blijft staan"
     ]
+  },
+  {
+    "id": "2026-12-17-gangwarns-embed-builder",
+    "version": "1.3.0",
+    "date": "2026-12-17",
+    "title": "Automatische gevolgen bij warns, embed builder en vaste aangenomen/ontslagen-kanalen",
+    "summary": "Warn 2 en 3 hebben nu automatisch gevolgen voor gangleden, je kunt eigen embeds bouwen met /embed en elke aanname en elk ontslag komt zichtbaar in het eigen kanaal.",
+    "added": [
+      "**Warn 2 = automatisch degraderen:** een ganglid gaat 1 rang omlaag; heeft hij al de laagste rang, dan is dat meteen een kick",
+      "**Warn 3 = automatisch kick:** het lid wordt uit de gang gezet, krijgt de Ontslagen-rol en er komt een embed in het ontslagen-kanaal",
+      "**/embed:** embed builder met live preview (titel, tekst, kleur, velden, afbeeldingen, footer) die je naar een kanaal naar keuze stuurt"
+    ],
+    "improved": [
+      "**Aangenomen en ontslagen:** elke aanname (ook via een sollicitatie-ticket) en elk ontslag komt nu altijd in het eigen kanaal"
+    ],
+    "notes": [
+      "Bestanden: gangactions.js (nieuw), commands/embed.js (nieuw), modactions.js (doWarn), config.js (autoWarn + kanaal-ID's aangenomen/ontslagen), panels.js (/commands-overzicht)",
+      "config.autoWarn: { enabled, demoteAt: 2, kickAt: 3, discordKick: false } — zet discordKick op true om bij een kick ook uit de Discord te zetten"
+    ]
   }
 ]

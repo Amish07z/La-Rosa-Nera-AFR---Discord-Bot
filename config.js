@@ -54,6 +54,12 @@ module.exports = {
   // Rollen bij een actieve warn: wie warn 1 heeft krijgt de Warn 1-rol, wie warn 2 heeft de Warn 2-rol (weg bij intrekken). Warn 3 heeft geen rol.
   warnRoleIds: { 1: '1582936751901769820', 2: '1582936844700749957' }, // Warn 1- en Warn 2-rollen
   warnDurationDays: 10, // warns verlopen automatisch na 10 dagen
+  // Automatische gevolgen van een warn voor ganglid (gangwarn). Het warn-NUMMER bepaalt de actie:
+  //  - demoteAt: warn 2 = automatisch 1 rang omlaag. Heeft het lid al de allerlaagste rang, dan is dat meteen een kick (ontslag).
+  //  - kickAt:   warn 3 = automatisch kick uit de gang (rollen weg, Ontslagen-rol, bijnaam weg, embed in het ontslagen-kanaal).
+  //  - discordKick: true = bij een kick wordt het lid ook uit de Discord-server gezet (standaard false = alleen uit de gang).
+  // enabled: false zet het hele mechanisme uit.
+  autoWarn: { enabled: true, demoteAt: 2, kickAt: 3, discordKick: false },
   bijnaVolPlekken: 3, // sollicitatie-status wordt "Bijna vol" bij maximaal zoveel vrije plekken
   maxMembers: 0,    // start-waarde max gangleden (0 = geen limiet). Aanpassen kan met /editmax
 
@@ -123,8 +129,8 @@ module.exports = {
     porto: '1582122191212777605',      // porto: het "Gang Porto" paneel (wordt aangepast door /portochange)
     regels: '1582122249039904769',     // regels voor gangleden (LRN-categorie): Regels + Onderwereld Regels
     ledenlijst: '1582121357364437243', // ledenlijst (live bijgewerkt)
-    aangenomen: '',                    // logs bij /aangenomen en aannemen via sollicitatie (leeg = in het logs-kanaal)
-    ontslagen: '',                     // logs bij /ontslagen (leeg = in het logs-kanaal)
+    aangenomen: '1582121529779691530', // aangenomen: ELKE aanname (/aangenomen, "Aannemen" in een sollicitatie-ticket) komt hier, zodat iedereen kan zien wie is aangenomen
+    ontslagen: '1582121573366890596',  // ontslagen: ELK ontslag (/ontslagen, automatische kick na warn, Discord verlaten) komt hier
     promoties: '',                     // /promo announcements (leeg = in het kanaal waar je het typt)
     demoties: '',                      // /demote announcements (leeg = ook in het promotie-kanaal)
     warns: '1582937361929736362',      // 1 vast overzicht-embed met alle actieve warns
