@@ -168,9 +168,33 @@ async function cleanOverviewChannel(client, channelId, panelKey) {
   }
 }
 
+let expiringWarns = false;
+async function expireWarns(client) {
+  if (expiringWarns) return 0;
+  expiringWarns = true;
+  try {
+    const expired = db.takeExpiredWarns(config.warnDurationDays || 10);
+    if (!expired.length) return 0;
+    const guild = client.guilds.cache.get(config.guildId);
+    const affected = [...new Set(expired.map((w) => w.userId))];
+    if (guild) {
+      for (const userId of affected) {
+        await syncWarnRoles(guild, userId, { reason: `Warn automatisch verlopen na ${config.warnDurationDays || 10} dagen` });
+      }
+    }
+    await updateWarnPanel(client).catch((e) => console.error('Warn-overzicht na verlopen warns bijwerken mislukt:', e.message));
+    for (const w of expired) {
+      sendToChannel(client, 'logs', { embeds: [embed('⌛ Warn verlopen', `**Warn ${w.nummer}** van <@${w.userId}> is automatisch verlopen na **${config.warnDurationDays || 10} dagen**.\n**Oorspronkelijke reden:** ${w.reason}`, config.logColor)] });
+    }
+    console.log(`⌛ ${expired.length} warn(s) automatisch verlopen.`);
+    return expired.length;
+  } finally { expiringWarns = false; }
+}
+
 async function startup(client) {
   const guild = client.guilds.cache.get(config.guildId);
   try { await importWarnsFromChannel(client); } catch (e) { console.error('Warns uit kanaal overnemen mislukt:', e.message); }
+  await expireWarns(client).catch((e) => console.error('Verlopen warns verwerken mislukt:', e.message));
   // Iedereen met een actieve warn de Warn 1 / Warn 2-rol geven (alleen toevoegen)
   if (guild) {
     for (const u of db.getWarnedUsers()) {
@@ -181,4 +205,4 @@ async function startup(client) {
   try { await updateBlacklistPanel(client); await cleanOverviewChannel(client, config.channels.blacklist, 'blacklist'); } catch (e) { console.error('Blacklist-overzicht plaatsen mislukt:', e.message); }
 }
 
-module.exports = { syncWarnRoles, lowestFreeWarn, doWarn, doRemoveWarn, doBlacklist, doUnblacklist, startup };
+module.exports = { syncWarnRoles, lowestFreeWarn, doWarn, doRemoveWarn, doBlacklist, doUnblacklist, expireWarns, startup };

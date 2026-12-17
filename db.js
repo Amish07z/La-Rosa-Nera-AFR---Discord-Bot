@@ -59,6 +59,17 @@ module.exports = {
     if (i === -1) return null;
     const [w] = data.warns.splice(i, 1); save(); return w;
   },
+  // Verwijdert warns waarvan de ingestelde geldigheidsduur verstreken is.
+  takeExpiredWarns(days = config.warnDurationDays || 10) {
+    const cutoff = Date.now() - days * 86400000;
+    const expired = data.warns.filter((w) => Number(w.date || 0) <= cutoff);
+    if (expired.length) {
+      const ids = new Set(expired.map((w) => w.id));
+      data.warns = data.warns.filter((w) => !ids.has(w.id));
+      save();
+    }
+    return expired;
+  },
   // ----- blacklist (until = null: permanent) -----
   addBlacklist(userId, reason, modId, until = null, tag = null) { data.blacklist[userId] = { reason, modId, date: Date.now(), until, tag }; save(); },
   getBlacklist: () => Object.entries(data.blacklist).filter(([, b]) => !(b.until && b.until <= Date.now())).map(([userId, b]) => ({ userId, ...b })).sort((a, b) => a.date - b.date),

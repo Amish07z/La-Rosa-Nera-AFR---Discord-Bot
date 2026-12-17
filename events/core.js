@@ -56,6 +56,11 @@ on(client, Events.ClientReady, async (c) => {
   expireAbsent();
   setInterval(expireAbsent, 60 * 1000);
 
+  // Warns verlopen automatisch na de ingestelde termijn; rollen en het warn-overzicht worden direct gesynchroniseerd.
+  const expireWarns = () => require('../modactions').expireWarns(c).catch((e) => console.error('Warns laten verlopen mislukt:', e.message));
+  expireWarns();
+  setInterval(expireWarns, 30 * 1000);
+
   // Tijdelijke blacklists (/blacklist met duur) laten verlopen
   const expire = async () => {
     const expired = db.takeExpiredBlacklist();

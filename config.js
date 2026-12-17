@@ -52,7 +52,8 @@ module.exports = {
   oldNamePrefixes: ['𝓛𝓡𝓝 |', '𝕲𝕾𝕱 |'], // oude prefix(en): worden ook weggehaald/vervangen bij /aangenomen en /ontslagen
   maxWarns: 3,      // /warn <nummer> accepteert 1 t/m maxWarns
   // Rollen bij een actieve warn: wie warn 1 heeft krijgt de Warn 1-rol, wie warn 2 heeft de Warn 2-rol (weg bij intrekken). Warn 3 heeft geen rol.
-  warnRoleIds: {}, // bijv. { 1: 'ROL-ID warn 1', 2: 'ROL-ID warn 2' } (leeg = geen warn-rollen)
+  warnRoleIds: { 1: '1582936751901769820', 2: '1582936844700749957' }, // Warn 1- en Warn 2-rollen
+  warnDurationDays: 10, // warns verlopen automatisch na 10 dagen
   bijnaVolPlekken: 3, // sollicitatie-status wordt "Bijna vol" bij maximaal zoveel vrije plekken
   maxMembers: 0,    // start-waarde max gangleden (0 = geen limiet). Aanpassen kan met /editmax
 
