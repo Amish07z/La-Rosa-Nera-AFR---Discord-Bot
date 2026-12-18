@@ -57,7 +57,7 @@ async function autoDemote(client, guild, member, cur, { reden, fallbackChannel }
 }
 
 // ---------- Automatisch uit de gang zetten (kick = ontslag) ----------
-async function autoDismiss(client, guild, member, cur, { reden, fallbackChannel }) {
+async function autoDismiss(client, guild, member, cur, { reden, fallbackChannel, door = 'Automatisch (bot)', discordKick = config.autoWarn?.discordKick }) {
   const roles = config.dienstRoleIds.map((id) => role(guild, id)).filter((r) => r && member.roles.cache.has(r.id));
   const ontslagenRol = role(guild, config.ontslagenRoleId);
   for (const r of [...roles, ...(ontslagenRol && !member.roles.cache.has(ontslagenRol.id) ? [ontslagenRol] : [])]) {
@@ -77,12 +77,12 @@ async function autoDismiss(client, guild, member, cur, { reden, fallbackChannel 
   await setGangNick(member, false, why);
   if (db.removeAbsent(member.id)) updateAfwezigPanel(client).catch(() => {});
 
-  const e = embed('📤 Ontslagen', `**Speler:** ${member} (\`${member.user.username}\`)\n**Vorige rang:** ${vorigeRang}\n**Door:** Automatisch (bot)\n**Reden:** ${reden}\n**Verwijderde rollen:** ${roles.map((r) => r.name).join(', ') || 'geen'}`);
+  const e = embed('📤 Ontslagen', `**Speler:** ${member} (\`${member.user.username}\`)\n**Vorige rang:** ${vorigeRang}\n**Door:** ${door}\n**Reden:** ${reden}\n**Verwijderde rollen:** ${roles.map((r) => r.name).join(', ') || 'geen'}`);
   await dm(member.user, e);
   await post(client, ['ontslagen'], { embeds: [e] }, fallbackChannel);
 
   let kickNote = '';
-  if (config.autoWarn?.discordKick) {
+  if (discordKick) {
     if (member.kickable) await member.kick(why).then(() => { kickNote = '\n👢 Ook uit de Discord-server gezet.'; }).catch(() => { kickNote = '\n⚠️ Uit de gang gezet, maar de Discord-kick mislukte.'; });
     else kickNote = '\n⚠️ Uit de gang gezet, maar ik mag dit lid niet uit de Discord kicken (rolhiërarchie).';
   }

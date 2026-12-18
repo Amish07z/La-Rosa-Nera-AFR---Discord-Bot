@@ -120,5 +120,20 @@
     "notes": [
       "Bestanden: commands/staff.js, commands/tickets.js, panels.js, config.js (channels.leadChat), changelog.json"
     ]
+  },
+  {
+    "id": "2026-12-18-kader-poll",
+    "version": "1.4.0",
+    "date": "2026-12-18",
+    "title": "Kader-stemming met /poll",
+    "summary": "Het hele kader stemt voortaan met knoppen over een promotie, demotie of ontslag.",
+    "added": [
+      "**/poll:** kies een lid en een type (promotie, demotie of ontslag) en het kader stemt Ja of Nee in lead-polls",
+      "**Doorvoeren:** pas als het hele kader Ja stemt wordt de knop Doorvoeren actief en voert de bot het uit",
+      "**Vaste embed:** groot overzicht met de stand, wie ja, nee of nog niet stemde; verdwijnt niet en komt terug als hij wordt verwijderd"
+    ],
+    "notes": [
+      "Bestanden: leadpoll.js, commands/poll.js, gangactions.js (autoDismiss: door/discordKick), config.js (channels.leadPolls, leadPoll), index.js, panels.js"
+    ]
   }
 ]

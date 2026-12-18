@@ -115,3 +115,11 @@ Nieuwe leden krijgen **niet** meer automatisch de Inwoner-rol. In `✅︱regels-
 
 ### Zelf een changelog plaatsen: `/changelog`
 Alleen voor de server-eigenaar en `config.antinukeAdminIds` (`level` in `commands/changelog.js`). Vul `titel` in (en optioneel `versie` en `samenvatting`); daarna opent een formulier met vijf vakken: ✨ Nieuw, 🔧 Verbeterd, 🐛 Opgelost, 🗑️ Verwijderd en 🔒 Alleen staff (komt niet in de embed). Eén punt per regel, `**vet**` en `` `code` `` werken. Leeg laten mag, minstens één vak moet gevuld zijn. De embed komt direct in het changelog-kanaal, in dezelfde stijl als de automatische.
+
+### Kader-stemming: `/poll`
+Alleen voor het kader (`kaderRoleIds` + `leadRoleId`). `/poll lid:@iemand type:Promotie|Demotie|Ontslag reden:... [stappen:n]` plaatst een grote embed in `channels.leadPolls` (lead-polls) en pingt het kader.
+- **Stemmen:** knoppen Ja / Nee (nog een keer dezelfde knop = stem intrekken, andere knop = stem wijzigen). Wie `/poll` start stemt automatisch Ja. Het lid waar het over gaat en bots tellen niet mee. De embed toont live wie ja, nee of nog niet stemde.
+- **Doorvoeren:** de knop is pas actief als **alle** kaderleden Ja hebben gestemd (1 nee = geblokkeerd). Een kaderlid klikt dan op Doorvoeren; de bot past rangen/leiding-rol aan, stuurt DM + aankondiging (promoties/demoties/ontslagen-kanaal) en werkt de ledenlijst bij. Is de rang van het lid sinds de poll veranderd, dan weigert de bot.
+- **Intrekken:** alleen degene die de poll startte, of de beheerders.
+- **Niet kwijt te raken:** polls staan in `data.json` (knoppen werken na een herstart). Wordt het bericht van een open poll verwijderd (ook via purge), dan plaatst de bot het direct terug. Per lid kan er maar 1 open poll zijn.
+- Instellingen: `config.channels.leadPolls`, `config.leadPoll.pingKader`.

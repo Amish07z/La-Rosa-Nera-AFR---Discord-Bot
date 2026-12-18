@@ -144,6 +144,7 @@ module.exports = {
     welkom: '1582120194241986703',     // welkom: welkom-embed bij elke nieuwe member
     leave: '1582120241042030672',      // leave: melding als iemand de server verlaat
     leadChat: '1582124357319262299',   // lead-chat: 1 vast paneel dat waarschuwt als we boven het maximum aantal gangleden (/editmax) zitten
+    leadPolls: '1582124606070984724',  // lead-polls: kader-stemmingen (/poll) over promotie, demotie en ontslag
     changelog: '',                     // bot-updates: hier komen de changelogs (leeg = changelogs staan uit)
   },
 
@@ -177,6 +178,9 @@ module.exports = {
       server: true,          // serverinstellingen: naam, icoon, banner, rollen, kanalen, emoji's & stickers + wie het deed
     },
   },
+
+  // Kader-stemming (/poll): pingKader = het KADER krijgt een melding bij een nieuwe stemming
+  leadPoll: { pingKader: true },
 
   // Fallback-categorie voor tickets zonder eigen categorie (category-ID, optioneel)
   ticketCategoryId: '1582353982704189480',

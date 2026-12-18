@@ -30,6 +30,7 @@ require('./messagelog').init(client); // uitgebreide message-logs
 require('./ghostping').init(client); // ghostping-detector
 require('./verify').init(client); // regels-accepteren knop (Inwoner-rol na accepteren)
 require('./notify').init(client); // DM's bij unban (met serverlink), timeout en handmatige ban/kick
+require('./leadpoll').init(client); // kader-stemmingen (/poll): terugplaatsen bij verwijderen + live bijwerken
 require('./permfix').init(client); // zorgt dat iedereen overal bot-commands mag gebruiken
 
 require('./events/core').init(client);
