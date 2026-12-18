@@ -48,7 +48,7 @@ async function doWarn(i, client, { user, nummer, reden }) {
   updateWarnPanel(client, i.channel).catch((e) => console.error('Warn-overzicht bijwerken mislukt:', e.message));
   // Gangwarn-gevolg: warn 2 = automatisch demote (laagste rang = kick), warn 3 = automatisch kick (zie config.autoWarn)
   let auto = null;
-  try { auto = await applyWarnConsequence(client, i.guild, member, { nummer: w.nummer, reden, modId: i.user.id, fallbackChannel: i.channel }); }
+  try { auto = await applyWarnConsequence(client, i.guild, member, { nummer: w.nummer, reden, modId: i.user.id, fallbackChannel: i.channelId === config.channels.warns ? null : i.channel }); }
   catch (err) { console.error('Automatisch warn-gevolg mislukt:', err); auto = { ok: false, text: `\n\n⚠️ Automatische actie mislukt: ${err.message}` }; }
   const e = embed('⚠️ Waarschuwing gegeven', `**Speler:** ${user} (${user.tag})\n**Door:** ${i.user}\n**Reden:** ${reden}\n**Warn:** ${w.nummer}\n**Totaal warns:** ${total}${dmOk ? '' : '\n*(DM kon niet worden verstuurd)*'}${roles.ok ? '' : ROLE_NOTE}${auto?.text || ''}`);
   logAction(client, i, '⚠️ Waarschuwing', `${user} kreeg **warn ${w.nummer}**.\nReden: ${reden}${auto?.text ? `\n${auto.text.trim().replace(/\*\*/g, '')}` : ''}`);
@@ -210,4 +210,4 @@ async function startup(client) {
   try { await updateBlacklistPanel(client); await cleanOverviewChannel(client, config.channels.blacklist, 'blacklist'); } catch (e) { console.error('Blacklist-overzicht plaatsen mislukt:', e.message); }
 }
 
-module.exports = { syncWarnRoles, lowestFreeWarn, doWarn, doRemoveWarn, doBlacklist, doUnblacklist, expireWarns, startup };
+module.exports = { cleanOverviewChannel, syncWarnRoles, lowestFreeWarn, doWarn, doRemoveWarn, doBlacklist, doUnblacklist, expireWarns, startup };
