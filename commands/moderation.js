@@ -3,26 +3,20 @@ const config = require('../config');
 const db = require('../db');
 const { sendToChannel, E, embed, logAction, dm, outranks, canManageRole, addZicht, addZichtPrive, vis, getTimedOut, fmtLeft, idFromInput } = require('../utils');
 const { updateBlacklistPanel } = require('../panels');
-const { doWarn, doRemoveWarn, doBlacklist, doUnblacklist } = require('../modactions');
+const { doWarn, doRemoveWarn, doBlacklist, doUnblacklist, cleanOverviewChannel } = require('../modactions');
 
 const commands = [];
 const ts = (d) => `<t:${Math.floor(d / 1000)}:d>`;
 const overviewChannel = (i) => [config.channels.warns, config.channels.blacklist].includes(i.channelId);
 // Warn/intrekken duurt even: defer direct om de Discord-timeout te voorkomen.
-// Succes-embeds worden als gewone kanaalberichten geplaatst en verdwijnen niet.
-// Alleen de uitvoerder krijgt een privébevestiging; fouten blijven privé.
+// Er komt GEEN losse embed in het kanaal: alleen het overzicht-embed blijft staan (dat wordt bijgewerkt).
+// De uitvoerder krijgt het resultaat privé. Losse bot-berichten in het overzicht-kanaal worden meteen opgeruimd.
 async function replyResult(i, client, key, work) {
   await i.deferReply({ flags: E });
   const res = await work();
   if (res.error) return i.editReply({ content: res.error });
-  const payload = { embeds: [res.embed] };
-  const msg = await (config.channels[key]
-    ? sendToChannel(client, key, payload)
-    : Promise.resolve(null));
-  const posted = msg || (i.channel?.isTextBased() ? await i.channel.send(payload).catch(() => null) : null);
-  return i.editReply({ content: posted
-    ? `✅ Embed geplaatst in ${posted.channelId === i.channelId ? 'dit kanaal' : `<#${posted.channelId}>`}.`
-    : '⚠️ De embed kon niet in een kanaal worden geplaatst. Controleer de botpermissies.' });
+  if (config.channels[key]) cleanOverviewChannel(client, config.channels[key], key).catch(() => {});
+  return i.editReply({ content: '✅ Gelukt. Het overzicht is bijgewerkt.', embeds: [res.embed] });
 }
 
 // ---------- /warn <nummer> <user> <reden> ----------
