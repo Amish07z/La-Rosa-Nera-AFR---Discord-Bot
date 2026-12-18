@@ -242,10 +242,9 @@ components.push({
     for (const r of [rank, gang, ...(ontslagenRol && m.roles.cache.has(ontslagenRol.id) ? [ontslagenRol] : [])]) if (!canManageRole(i.guild, r)) return warn(`⚠️ Ik kan de rol **${r.name}** niet beheren. Zet de bot-rol boven deze rol.`);
     const eerdereOntslag = db.getDismissal(m.id);
     if (config.ranks.some((r) => m.roles.cache.has(r.id))) return warn(`⚠️ ${m} heeft al een gang-rang.`);
-    if (db.data.maxMembers > 0) {
-      const count = await gangCount(i.guild);
-      if (count >= db.data.maxMembers) return warn(`⚠️ De gang is vol (**${count}/${db.data.maxMembers}**).`);
-    }
+    // Max gangleden: blokkeert NOOIT. Zit de gang daarna boven het maximum, dan komt er een waarschuwing in lead-chat (zie updateMaxPanel).
+    const max = db.data.maxMembers;
+    const bovenMax = max > 0 && (await gangCount(i.guild)) >= max;
 
     await m.roles.add([gang, rank], `Sollicitatie aangenomen door ${i.user.tag}`);
     if (ontslagenRol && m.roles.cache.has(ontslagenRol.id)) await m.roles.remove(ontslagenRol, `Opnieuw aangenomen door ${i.user.tag}`);
@@ -258,6 +257,7 @@ components.push({
     await dm(m.user, e);
     await i.channel.send({ content: `${m}`, embeds: [e] });
     await sendToChannel(client, 'aangenomen', { content: `${m}`, embeds: [e] });
+    if (bovenMax) warn(`⚠️ Let op: met deze aanname zit de gang boven het maximum (**${max}**). De aanname is gewoon doorgegaan; de leiding ziet de waarschuwing in lead-chat.`);
     if (!nickOk) warn(`⚠️ De bijnaam van ${m} kon niet worden aangepast. Zet hem handmatig op \`${config.namePrefix}naam\`.`);
     logAction(client, i, '✅ Aangenomen', `${m} aangenomen via sollicitatie als **${start.name}**.${eerdereOntslag ? `\n⚠️ Eerder ontslagen: ${eerdereOntslag.reason}` : ''}`);
     scheduleLedenlijst(client, i.guild);

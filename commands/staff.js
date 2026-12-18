@@ -110,12 +110,9 @@ commands.push({
     const ontslagenRol = config.ontslagenRoleId ? i.guild.roles.cache.get(config.ontslagenRoleId) : null;
     if (ontslagenRol && m.roles.cache.has(ontslagenRol.id) && !(await checkRoles(i, [ontslagenRol]))) return;
 
-    // Max gangleden (alleen actief als ingesteld met /editmax)
+    // Max gangleden (/editmax): blokkeert NOOIT. Zit de gang daarna boven het maximum, dan komt er een waarschuwing in lead-chat (zie updateMaxPanel).
     const max = db.data.maxMembers;
-    if (max > 0) {
-      const count = await gangCount(i.guild);
-      if (count >= max) return deny(i, `De gang is vol (**${count}/${max}**). Verhoog het maximum met /editmax of ontsla eerst iemand.`);
-    }
+    const bovenMax = max > 0 && (await gangCount(i.guild)) >= max; // met deze aanname zitten we boven het maximum
 
     await m.roles.add(toAdd, `Aangenomen door ${i.user.tag}`);
     if (ontslagenRol && m.roles.cache.has(ontslagenRol.id)) await m.roles.remove(ontslagenRol, `Opnieuw aangenomen door ${i.user.tag}`);
@@ -125,6 +122,7 @@ commands.push({
     const e = embed('🌹 Welkom bij La Rosa Nera!', `Gefeliciteerd ${user}, je bent aangenomen!\n\n**Rang:** ${rank}${leadText(lc)}\n**Aangenomen door:** ${i.user}\n**Reden:** ${opm}${waarschuwingOntslag}`, config.logColor);
     await dm(user, e);
     await announce(i, client, 'aangenomen', e, `${user}`);
+    if (bovenMax) i.followUp({ content: `⚠️ Let op: met deze aanname zit de gang boven het maximum (**${max}**). De aanname is gewoon doorgegaan; de leiding ziet de waarschuwing in lead-chat.`, flags: E }).catch(() => {});
     if (!nickOk) i.followUp({ content: `⚠️ De bijnaam van ${user} kon niet worden aangepast (bot-rol te laag, of de bot mist de permissie *Bijnamen beheren*). Pas hem handmatig aan naar \`${config.namePrefix}naam\`.`, flags: E }).catch(() => {});
     logAction(client, i, '✅ Aangenomen', `${user} aangenomen als **${rank.name}**.\nReden: ${opm}${eerdereOntslag ? `\n⚠️ Eerder ontslagen: ${eerdereOntslag.reason}` : ''}`);
     scheduleLedenlijst(client, i.guild);
