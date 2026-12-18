@@ -1,5 +1,5 @@
-// /embed: interactieve embed builder. Preview bovenaan, knoppen eronder; "Versturen" plaatst de embed in het gekozen kanaal.
-// Flow: /embed -> [✏️ Tekst] [🖼️ Extra] [➕ Veld] [➖ Veld] [🕒 Tijd] -> kanaal kiezen -> [📨 Versturen]
+// /embedbuilder: uitgebreide embed builder (kleur, velden, kanaalkeuze). /embed (onderaan) is de snelle variant. Preview bovenaan, knoppen eronder; "Versturen" plaatst de embed in het gekozen kanaal.
+// Flow: /embedbuilder -> [✏️ Tekst] [🖼️ Extra] [➕ Veld] [➖ Veld] [🕒 Tijd] -> kanaal kiezen -> [📨 Versturen]
 const {
   SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle,
   ChannelSelectMenuBuilder, ChannelType, PermissionFlagsBits,
@@ -40,7 +40,7 @@ function render(s) {
   const preview = hasBody(d) ? build(d) : new EmbedBuilder().setColor(d.color).setDescription('*Je embed is nog leeg. Klik op **✏️ Tekst** om te beginnen.*');
   const btn = (id, label, style = ButtonStyle.Secondary) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
   const channelMenu = new ChannelSelectMenuBuilder().setCustomId('eb_channel')
-    .setPlaceholder('📍 Kies het kanaal (leeg = het kanaal waar je /embed typde)')
+    .setPlaceholder('📍 Kies het kanaal (leeg = het kanaal waar je het commando typde)')
     .setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setMinValues(1).setMaxValues(1);
   if (s.channelId) channelMenu.setDefaultChannels(s.channelId);
   const lines = [
@@ -80,15 +80,15 @@ const reply = (i, content) => i.reply({ content, flags: E });
 const refresh = (i, s) => { s.at = Date.now(); return i.update(render(s)); };
 
 async function expired(i) {
-  const msg = { content: '⌛ Deze builder is verlopen. Gebruik `/embed` opnieuw.', embeds: [], components: [] };
+  const msg = { content: '⌛ Deze builder is verlopen. Gebruik `/embedbuilder` opnieuw.', embeds: [], components: [] };
   if (i.isMessageComponent() || (i.isModalSubmit() && i.isFromMessage())) return i.update(msg);
   return reply(i, msg.content);
 }
 
-// ---------- /embed ----------
+// ---------- /embedbuilder ----------
 commands.push({
   level: 'staff',
-  data: new SlashCommandBuilder().setName('embed').setDescription('Bouw een eigen embed met de embed builder en verstuur hem naar een kanaal'),
+  data: new SlashCommandBuilder().setName('embedbuilder').setDescription('Uitgebreide embed builder: kleur, velden, kanaalkeuze en preview'),
   async execute(i) {
     sweep();
     const s = { data: newData(), content: '', channelId: null, originChannelId: i.channelId, at: Date.now() };
@@ -196,6 +196,50 @@ components.push({
       await i.editReply({ content: `✅ Embed verstuurd in ${ch}.`, embeds: [], components: [] });
       logAction(client, i, '📨 Embed verstuurd', `${i.user} verstuurde een embed in ${ch}${d.title ? `: **${d.title}**` : '.'}`);
     }
+  },
+});
+
+// ---------- /embed (snel): titel + tekst + optionele afbeeldingen, direct in dit kanaal ----------
+// Port van het Python-voorbeeldscript: formulier met Titel, Inhoud, Thumbnail (leeg = servericoon) en grote afbeelding.
+const guildIcon = (guild) => guild.iconURL({ size: 256 }) || undefined;
+commands.push({
+  level: 'staff',
+  data: new SlashCommandBuilder().setName('embed').setDescription('Maak een nette embed in dit kanaal (titel, tekst en afbeeldingen)'),
+  async execute(i) {
+    return i.showModal(modal('eq_modal', 'Embed maken',
+      input('titel', 'Titel', { required: true, max: 256, placeholder: 'Bijv. Onze diensten' }),
+      input('inhoud', 'Inhoud', { style: TextInputStyle.Paragraph, required: true, max: 4000, placeholder: 'Typ hier je tekst. Meerdere regels mogen.' }),
+      input('thumbnail', 'Thumbnail-afbeelding (URL, optioneel)', { max: 300, placeholder: 'https://... (leeg = servericoon)' }),
+      input('image', 'Grote afbeelding onderaan (URL, optioneel)', { max: 300, placeholder: 'https://...' })));
+  },
+});
+
+components.push({
+  match: (id) => id === 'eq_modal',
+  async execute(i, client) {
+    if (!hasLevel(i.member, 'staff')) return reply(i, '⛔ Alleen staff mag /embed gebruiken.');
+    const get = (k) => i.fields.getTextInputValue(k).trim();
+    const notes = [];
+    const e = new EmbedBuilder().setColor(config.color).setTitle(get('titel')).setDescription(get('inhoud'))
+      .setFooter({ text: config.footerText || i.guild.name, iconURL: guildIcon(i.guild) });
+    const thumb = get('thumbnail');
+    if (thumb && URL_RE.test(thumb)) e.setThumbnail(thumb);
+    else {
+      if (thumb) notes.push('De thumbnail-link was ongeldig, ik gebruik de servericoon.');
+      if (guildIcon(i.guild)) e.setThumbnail(guildIcon(i.guild));
+    }
+    const img = get('image');
+    if (img && URL_RE.test(img)) e.setImage(img);
+    else if (img) notes.push('De link van de grote afbeelding was ongeldig en is genegeerd.');
+
+    const ch = i.channel;
+    const need = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks];
+    const FOUT = 'Ik kon de embed niet plaatsen. Controleer of de afbeelding-links kloppen en of ik berichten mag sturen in dit kanaal.';
+    if (!ch?.isTextBased() || !ch.permissionsFor(i.guild.members.me)?.has(need)) return reply(i, `⚠️ ${FOUT}`);
+    try { await ch.send({ embeds: [e], allowedMentions: { parse: ['users', 'roles'] } }); }
+    catch { return reply(i, `⚠️ ${FOUT}`); }
+    await i.reply({ content: `✅ Embed geplaatst in dit kanaal.${notes.length ? `\n⚠️ ${notes.join('\n⚠️ ')}` : ''}`, flags: E });
+    logAction(client, i, '📨 Embed geplaatst', `${i.user} plaatste een embed in ${ch}: **${get('titel')}**`);
   },
 });
 
