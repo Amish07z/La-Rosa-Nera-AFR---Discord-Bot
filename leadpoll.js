@@ -331,12 +331,11 @@ async function buildOverview(client, guild) {
     const voters = await electorate(guild, p.targetId);
     const t = tally(p.votes || {}, voters);
     const name = `${ranks[rankIdx(m)]?.emoji || '▫️'} **${shortName(guild, p.targetId)}**`;
-    const names = (ids) => ids.map((u) => shortName(guild, u)).join(', ');
-    const parts = [];
-    for (const k of KIND_KEYS) if (t.by[k].length) parts.push(`${KINDS[k].emoji} ${names(t.by[k])}`);
-    if (t.open.length) parts.push(`⏳ ${t.open.length}`);
+    // Alleen aantallen (geen namen): ✅ voor · ❌ tegen · ➖ neutraal · ⏳ nog niet gestemd
+    const parts = KIND_KEYS.map((k) => `${KINDS[k].emoji} **${t.by[k].length}**`);
+    parts.push(`⏳ **${t.open.length}**`);
     for (const u of t.open) missing.set(u, (missing.get(u) || 0) + 1);
-    lines.push(`${name} — ${parts.join(' · ') || '⏳ —'}`);
+    lines.push(`${name} — ${parts.join(' · ')}`);
     if (t.unanimousKind && t.unanimousKind !== 'neutral') klaar.push(`${KINDS[t.unanimousKind].emoji} ${name} ${plan(m, t.unanimousKind).text}`);
   }
   const legenda = `${KIND_KEYS.map((k) => `${KINDS[k].emoji} ${KINDS[k].long.toLowerCase()}`).join('  ')}  ⏳ nog niet gestemd (aantal)`;
