@@ -406,7 +406,8 @@ const OVERZICHT = [
     ['/regelspaneel', 'Plaats het regels-accepteren paneel opnieuw'],
     ['/status [status]', 'Plaats of werk de sollicitatie-status bij (automatisch of handmatig)'],
     ['/blacklistlijst', 'Plaats of werk de blacklist-lijst bij'],
-    ['/embed', 'Open de embed builder en verstuur een eigen embed naar een kanaal'],
+    ['/embed', 'Maak snel een embed in dit kanaal (titel, tekst, afbeeldingen)'],
+    ['/embedbuilder', 'Uitgebreide embed builder met preview, kleur, velden en kanaalkeuze'],
   ]],
 ];
 function buildOverzicht(client) {
