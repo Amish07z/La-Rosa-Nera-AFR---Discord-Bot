@@ -125,15 +125,16 @@
     "id": "2026-12-18-kader-poll",
     "version": "1.4.0",
     "date": "2026-12-18",
-    "title": "Kader-stemming met /poll",
-    "summary": "Het hele kader stemt voortaan met knoppen over een promotie, demotie of ontslag.",
+    "title": "Kader-stemmingen per ganglid",
+    "summary": "Met /poll krijgt elk ganglid een eigen stem-embed in lead-polls, waarin het kader stemt over promotie, demotie of ontslag.",
     "added": [
-      "**/poll:** kies een lid en een type (promotie, demotie of ontslag) en het kader stemt Ja of Nee in lead-polls",
-      "**Doorvoeren:** pas als het hele kader Ja stemt wordt de knop Doorvoeren actief en voert de bot het uit",
-      "**Vaste embed:** groot overzicht met de stand, wie ja, nee of nog niet stemde; verdwijnt niet en komt terug als hij wordt verwijderd"
+      "**/poll:** plaatst in lead-polls een embed voor elk ganglid (behalve El Jefe, Subjefe, Consigliere en Caporegime Jefe)",
+      "**Stemmen:** het kader stemt per optie Ja of Nee over promotie, demotie of ontslag",
+      "**Doorvoeren:** pas als het hele kader Ja stemt wordt Doorvoeren actief en voert de bot het uit",
+      "**Vaste embeds:** ze blijven staan en komen terug als ze worden verwijderd"
     ],
     "notes": [
-      "Bestanden: leadpoll.js, commands/poll.js, gangactions.js (autoDismiss: door/discordKick), config.js (channels.leadPolls, leadPoll), index.js, panels.js"
+      "Bestanden: leadpoll.js, commands/poll.js, gangactions.js (autoDismiss: door/discordKick), config.js (channels.leadPolls, leadPoll.excludedRoleIds), index.js, panels.js"
     ]
   }
 ]

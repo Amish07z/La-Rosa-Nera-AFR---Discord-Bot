@@ -144,7 +144,7 @@ module.exports = {
     welkom: '1582120194241986703',     // welkom: welkom-embed bij elke nieuwe member
     leave: '1582120241042030672',      // leave: melding als iemand de server verlaat
     leadChat: '1582124357319262299',   // lead-chat: 1 vast paneel dat waarschuwt als we boven het maximum aantal gangleden (/editmax) zitten
-    leadPolls: '1582124606070984724',  // lead-polls: kader-stemmingen (/poll) over promotie, demotie en ontslag
+    leadPolls: '1582124606070984724',  // lead-polls: /poll plaatst hier per ganglid een stem-embed voor het kader
     changelog: '',                     // bot-updates: hier komen de changelogs (leeg = changelogs staan uit)
   },
 
@@ -179,8 +179,16 @@ module.exports = {
     },
   },
 
-  // Kader-stemming (/poll): pingKader = het KADER krijgt een melding bij een nieuwe stemming
-  leadPoll: { pingKader: true },
+  // Kader-stemming (/poll): voor elk ganglid een embed in lead-polls waarin het kader stemt over promotie, demotie of ontslag
+  // excludedRoleIds = leden met deze rangen krijgen GEEN poll-embed (El Jefe, Subjefe, Consigliere, Caporegime Jefe)
+  leadPoll: {
+    excludedRoleIds: [
+      '1582128984093884466', // El Jefe
+      '1582129114096074793', // Subjefe
+      '1582129158769872998', // Consigliere
+      '1582151632521658409', // Caporegime Jefe
+    ],
+  },
 
   // Fallback-categorie voor tickets zonder eigen categorie (category-ID, optioneel)
   ticketCategoryId: '1582353982704189480',

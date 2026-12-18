@@ -117,9 +117,10 @@ Nieuwe leden krijgen **niet** meer automatisch de Inwoner-rol. In `✅︱regels-
 Alleen voor de server-eigenaar en `config.antinukeAdminIds` (`level` in `commands/changelog.js`). Vul `titel` in (en optioneel `versie` en `samenvatting`); daarna opent een formulier met vijf vakken: ✨ Nieuw, 🔧 Verbeterd, 🐛 Opgelost, 🗑️ Verwijderd en 🔒 Alleen staff (komt niet in de embed). Eén punt per regel, `**vet**` en `` `code` `` werken. Leeg laten mag, minstens één vak moet gevuld zijn. De embed komt direct in het changelog-kanaal, in dezelfde stijl als de automatische.
 
 ### Kader-stemming: `/poll`
-Alleen voor het kader (`kaderRoleIds` + `leadRoleId`). `/poll lid:@iemand type:Promotie|Demotie|Ontslag reden:... [stappen:n]` plaatst een grote embed in `channels.leadPolls` (lead-polls) en pingt het kader.
-- **Stemmen:** knoppen Ja / Nee (nog een keer dezelfde knop = stem intrekken, andere knop = stem wijzigen). Wie `/poll` start stemt automatisch Ja. Het lid waar het over gaat en bots tellen niet mee. De embed toont live wie ja, nee of nog niet stemde.
-- **Doorvoeren:** de knop is pas actief als **alle** kaderleden Ja hebben gestemd (1 nee = geblokkeerd). Een kaderlid klikt dan op Doorvoeren; de bot past rangen/leiding-rol aan, stuurt DM + aankondiging (promoties/demoties/ontslagen-kanaal) en werkt de ledenlijst bij. Is de rang van het lid sinds de poll veranderd, dan weigert de bot.
-- **Intrekken:** alleen degene die de poll startte, of de beheerders.
-- **Niet kwijt te raken:** polls staan in `data.json` (knoppen werken na een herstart). Wordt het bericht van een open poll verwijderd (ook via purge), dan plaatst de bot het direct terug. Per lid kan er maar 1 open poll zijn.
-- Instellingen: `config.channels.leadPolls`, `config.leadPoll.pingKader`.
+Alleen voor het kader (`kaderRoleIds` + `leadRoleId`). `/poll` plaatst in `channels.leadPolls` (lead-polls) voor **elk ganglid** een eigen embed, behalve de rangen in `config.leadPoll.excludedRoleIds` (El Jefe, Subjefe, Consigliere, Caporegime Jefe). `/poll lid:@iemand` doet alleen dat ene lid (handig na een aanname). Opnieuw `/poll` typen werkt alles bij: ontbrekende embeds komen erbij, embeds van wie geen ganglid meer is worden opgeruimd.
+- **3 opties per lid:** 📈 Promotie (1 rang omhoog), 📉 Demotie (1 rang omlaag) en 📤 Ontslag, elk met Ja / Nee en een eigen Doorvoeren-knop. Promotie kan niet naar een uitgesloten rang (Caporegime kan dus niet via een stem naar Consigliere); demotie kan niet onder Recluta (kies dan ontslag).
+- **Stemmen:** knoppen Ja / Nee (zelfde knop nog een keer = stem intrekken). Het lid zelf en bots tellen niet mee. De embed toont live wie ja, nee of nog niet stemde.
+- **Doorvoeren:** pas actief als **alle** kaderleden Ja hebben gestemd (1 nee = geblokkeerd). Een kaderlid klikt dan op Doorvoeren; de bot past rang en leiding-rol aan, stuurt DM + aankondiging (promoties/demoties/ontslagen-kanaal) en werkt de ledenlijst bij. Daarna worden de stemmen van dat lid gereset.
+- **Rang veranderd** (ook handmatig met /promo of /demote)? Dan worden de stemmen van dat lid automatisch gereset en de embed bijgewerkt.
+- **Niet kwijt te raken:** alles staat in `data.json` (knoppen werken na een herstart). Wordt een embed verwijderd (ook via purge), dan plaatst de bot hem terug.
+- Instellingen: `config.channels.leadPolls`, `config.leadPoll.excludedRoleIds`.

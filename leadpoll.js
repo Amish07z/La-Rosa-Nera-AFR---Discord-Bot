@@ -1,14 +1,15 @@
-// La Rosa Nera | AFR – kader-stemming (/poll)
-// Het hele KADER stemt met knoppen (Ja / Nee) over een promotie, demotie of ontslag van een lid.
-// Pas als ALLE kaderleden (behalve het lid zelf) Ja hebben gestemd, wordt de knop "Doorvoeren" actief.
-// - De embed staat in het lead-polls kanaal (config.channels.leadPolls) en wordt bij elke stem bijgewerkt.
-// - Alles staat in data.json (db.data.polls): knoppen blijven werken na een herstart.
-// - Een open poll kan niet "verdwijnen": wordt het bericht verwijderd, dan plaatst de bot hem direct terug (en controleert dit ook periodiek).
-const crypto = require('crypto');
+// La Rosa Nera | AFR – kader-stemmingen (/poll)
+// /poll plaatst in het lead-polls kanaal (config.channels.leadPolls) voor ELK ganglid een eigen embed (behalve de rangen in
+// config.leadPoll.excludedRoleIds: El Jefe, Subjefe, Consigliere, Caporegime Jefe). In elke embed kan het KADER stemmen over
+// 3 opties: 📈 Promotie, 📉 Demotie, 📤 Ontslag. Elke optie heeft Ja / Nee en een eigen Doorvoeren-knop, die pas actief wordt als
+// ALLE kaderleden (behalve het lid zelf) Ja hebben gestemd.
+// - Alles staat in data.json (db.data.memberPolls): knoppen werken na een herstart.
+// - De embeds verdwijnen niet: wordt er een verwijderd, dan plaatst de bot hem terug (direct + elke 5 min controle).
+// - Verandert de rang van een lid (ook handmatig), dan worden de stemmen van dat lid gereset en wordt de embed bijgewerkt.
 const { Events, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const config = require('./config');
 const db = require('./db');
-const { embed, E, dm, canManageRole, sendToChannel, logAction, isFullAccess } = require('./utils');
+const { embed, E, dm, canManageRole, sendToChannel, logAction } = require('./utils');
 const { scheduleLedenlijst } = require('./panels');
 const { autoDismiss } = require('./gangactions');
 
@@ -17,195 +18,184 @@ const leadFrom = ranks.findIndex((r) => r.name === config.leadFromRank);
 const rankIdx = (m) => { let idx = -1; ranks.forEach((r, n) => { if (m.roles.cache.has(r.id)) idx = n; }); return idx; };
 const rankText = (n) => (ranks[n] ? `${ranks[n].emoji} **${ranks[n].name}**` : '*geen rang*');
 
-// Welke soorten stemming er zijn. Een nieuw type toevoegen = hier een regel + in plan() en run() afhandelen.
-const TYPES = {
+// De opties per lid. Een nieuwe optie toevoegen = hier een regel + in plan() en run() afhandelen.
+const KINDS = {
   promo: { label: 'Promotie', icon: '📈' },
   demote: { label: 'Demotie', icon: '📉' },
   ontslag: { label: 'Ontslag', icon: '📤' },
 };
+const KIND_KEYS = Object.keys(KINDS);
 
-const polls = () => (db.data.polls ||= {});
+const polls = () => (db.data.memberPolls ||= {});
 const kaderRoleIds = () => [...new Set([...(config.kaderRoleIds || []), config.leadRoleId].filter(Boolean))];
 const isKader = (member) => kaderRoleIds().some((id) => member.roles.cache.has(id));
+const excludedRoleIds = () => config.leadPoll?.excludedRoleIds || [];
 const PREFIX = 'lp';
-const id = (action, pollId) => `${PREFIX}:${action}:${pollId}`;
+const cid = (action, targetId, kind) => `${PREFIX}:${action}:${targetId}:${kind}`;
+
+// Wie krijgt een embed? Elk ganglid (rang of gangrol), geen bots, niet de uitgesloten rangen.
+const eligible = (m) => !m.user.bot && (rankIdx(m) !== -1 || m.roles.cache.has(config.gangRoleId)) && !excludedRoleIds().some((r) => m.roles.cache.has(r));
+// Hoogste rang waar je via een stemming naartoe kunt promoveren: onder de uitgesloten rangen
+const maxPromoIdx = (() => {
+  const ex = ranks.map((r, n) => (excludedRoleIds().includes(r.id) ? n : -1)).filter((n) => n !== -1);
+  return ex.length ? Math.min(...ex) - 1 : ranks.length - 1;
+})();
 
 // ---------- wie mag stemmen? ----------
 // Iedereen met een kader-rol (geen bots), behalve het lid waar de stemming over gaat.
 let membersFetchedAt = 0;
+async function loadMembers(guild, force = false) {
+  if (force || Date.now() - membersFetchedAt > 5 * 60 * 1000) { membersFetchedAt = Date.now(); await guild.members.fetch().catch(() => {}); }
+}
 async function electorate(guild, excludeId) {
-  if (Date.now() - membersFetchedAt > 5 * 60 * 1000) { membersFetchedAt = Date.now(); await guild.members.fetch().catch(() => {}); }
+  await loadMembers(guild);
   return [...guild.members.cache.values()].filter((m) => !m.user.bot && m.id !== excludeId && isKader(m)).map((m) => m.id);
 }
-// Telt de stemmen van de huidige kaderleden (wie zijn kader-rol kwijt is telt niet meer mee)
-function tally(poll, voters) {
-  const ja = voters.filter((v) => poll.votes[v] === 'ja');
-  const nee = voters.filter((v) => poll.votes[v] === 'nee');
-  const open = voters.filter((v) => !poll.votes[v]);
+function tally(votes, voters) {
+  const ja = voters.filter((v) => votes[v] === 'ja');
+  const nee = voters.filter((v) => votes[v] === 'nee');
+  const open = voters.filter((v) => !votes[v]);
   return { ja, nee, open, total: voters.length, unanimous: voters.length > 0 && ja.length === voters.length };
 }
 
 // ---------- plan: wat gebeurt er als dit wordt doorgevoerd? ----------
-// Geeft { ok, from, to, change } of { ok:false, msg }
-function plan(member, type, steps) {
+function plan(member, kind) {
   const cur = rankIdx(member);
-  if (type === 'ontslag') {
-    const has = config.dienstRoleIds.some((rid) => member.roles.cache.has(rid));
-    if (!has) return { ok: false, msg: `${member} heeft geen gangrollen en kan dus niet worden ontslagen.` };
-    return { ok: true, from: cur, to: null, change: `${cur !== -1 ? rankText(cur) : '*geen rang*'} ➜ 📤 **Ontslagen uit La Rosa Nera**` };
+  if (kind === 'ontslag') return { ok: true, to: null, text: '➜ **Uit La Rosa Nera**' };
+  if (cur === -1) return { ok: false, text: '*n.v.t. (geen rang)*' };
+  if (kind === 'promo') {
+    if (cur + 1 > maxPromoIdx) return { ok: false, text: '*n.v.t. (hoogste rang via stemming)*' };
+    return { ok: true, to: cur + 1, text: `➜ ${rankText(cur + 1)}` };
   }
-  if (cur === -1) return { ok: false, msg: `${member} heeft nog geen rang.` };
-  const to = type === 'promo' ? cur + steps : cur - steps;
-  if (to > ranks.length - 1) return { ok: false, msg: `${member} kan maximaal **${ranks.length - 1 - cur}** stap(pen) omhoog (hoogste rang: ${ranks[ranks.length - 1].name}).` };
-  if (to < 0) return { ok: false, msg: `${member} kan maximaal **${cur}** stap(pen) omlaag (laagste rang: ${ranks[0].name}). Maak een ontslag-stemming als diegene eruit moet.` };
-  return { ok: true, from: cur, to, change: `${rankText(cur)} ➜ ${rankText(to)}  *(${steps} ${steps === 1 ? 'stap' : 'stappen'} ${type === 'promo' ? 'omhoog' : 'omlaag'})*` };
+  if (cur - 1 < 0) return { ok: false, text: '*n.v.t. (laagste rang, kies ontslag)*' };
+  return { ok: true, to: cur - 1, text: `➜ ${rankText(cur - 1)}` };
 }
 
 // ---------- de (grote) embed ----------
-const mentions = (ids) => {
+const mentions = (ids, limit = 300) => {
   if (!ids.length) return '—';
-  let out = '';
-  let n = 0;
-  for (const uid of ids) {
-    const line = `▸ <@${uid}>\n`;
-    if ((out + line).length > 960) break;
-    out += line; n++;
-  }
-  return out.trim() + (n < ids.length ? `\n… +${ids.length - n} meer` : '');
+  let out = '', n = 0;
+  for (const uid of ids) { const t = `<@${uid}> `; if ((out + t).length > limit) break; out += t; n++; }
+  return out.trim() + (n < ids.length ? ` …+${ids.length - n}` : '');
 };
 function bar(t) {
-  const max = 20;
-  const scale = t.total > max ? max / t.total : 1;
+  const max = 12, scale = t.total > max ? max / t.total : 1;
   const ja = Math.round(t.ja.length * scale), nee = Math.round(t.nee.length * scale);
   const open = Math.max(0, Math.min(max, Math.round(t.total * scale)) - ja - nee);
   return '🟩'.repeat(ja) + '🟥'.repeat(nee) + '⬛'.repeat(open) || '⬛';
 }
+const when = (ms) => `<t:${Math.floor(ms / 1000)}:R>`;
 
-const when = (ms) => `<t:${Math.floor(ms / 1000)}:F>`;
-function statusText(poll, t) {
-  if (poll.status === 'executed') return `# ✅ DOORGEVOERD\nDoorgevoerd door <@${poll.closedBy}> op ${when(poll.closedAt)}.\n${poll.result || ''}`.trim();
-  if (poll.status === 'cancelled') return `# 🗑️ INGETROKKEN\nIngetrokken door <@${poll.closedBy}> op ${when(poll.closedAt)}. Er is niets doorgevoerd.`;
-  if (!t.total) return '# ⚠️ GEEN STEMGERECHTIGDEN\nEr zijn geen kaderleden gevonden om over deze stemming te laten stemmen.';
-  if (t.unanimous) return '# ✅ UNANIEM AKKOORD\nIedereen van het kader heeft **JA** gestemd. Klik op **Doorvoeren** om het uit te voeren.';
-  if (t.nee.length) return `# 🚫 GEBLOKKEERD\n**${t.nee.length}** kaderlid${t.nee.length === 1 ? '' : 'en'} stemde **NEE**. Doorvoeren kan pas als **iedereen** JA stemt (je mag je stem nog wijzigen).`;
-  return `# ⏳ WACHTEN OP STEMMEN\nNog **${t.open.length}** van de **${t.total}** kaderleden moet${t.open.length === 1 ? '' : 'en'} stemmen. Doorvoeren kan pas als **iedereen** JA stemt.`;
+// Rang veranderd sinds de stemmen? Dan zijn ze niet meer geldig.
+function touch(poll, member) {
+  if (!member) return;
+  const cur = rankIdx(member);
+  if (poll.rankIdx !== cur) { poll.rankIdx = cur; poll.votes = { promo: {}, demote: {}, ontslag: {} }; db.save(); }
 }
 
 async function buildPayload(poll, guild) {
-  const type = TYPES[poll.type];
-  const closed = poll.status !== 'open';
-  // Afgeronde polls tonen de stand van het moment van afronden; open polls altijd de live stand
-  const voters = closed ? poll.finalVoters || [] : await electorate(guild, poll.targetId);
-  const t = tally(poll, voters);
-  const color = poll.status === 'cancelled' ? config.darkColor : (poll.status === 'executed' || t.unanimous) ? config.logColor : t.nee.length ? config.darkColor : config.color;
-
-  const e = embed(`${type.icon}  KADER-STEMMING  •  ${type.label.toUpperCase()}`, null, color)
-    .setDescription(`# ${type.icon} ${type.label} van <@${poll.targetId}>\n### Het **hele kader** stemt hierover.\n> Alleen als **iedereen JA** stemt kan het worden doorgevoerd.\n​`)
-    .addFields(
-      { name: '👤 Lid', value: `<@${poll.targetId}>\n\`${poll.targetTag}\``, inline: true },
-      { name: '🗳️ Voorgesteld door', value: `<@${poll.by}>\n${when(poll.createdAt)}`, inline: true },
-      { name: '🆔 Poll', value: `\`${poll.id}\``, inline: true },
-      { name: '📊 Wat verandert er?', value: poll.change },
-      { name: '📝 Reden', value: poll.reden.slice(0, 1000) },
-      { name: '▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬', value: `## 🗳️ Stand: ${t.ja.length} ja  •  ${t.nee.length} nee  •  ${t.open.length} nog niet\n${bar(t)}` },
-      { name: `✅ JA (${t.ja.length}/${t.total})`, value: mentions(t.ja), inline: true },
-      { name: `❌ NEE (${t.nee.length})`, value: mentions(t.nee), inline: true },
-      { name: `⏳ NOG NIET GESTEMD (${t.open.length})`, value: mentions(t.open), inline: true },
-      { name: '▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬', value: statusText(poll, t) },
-    );
-  if (poll.targetAvatar) e.setThumbnail(poll.targetAvatar);
-
-  if (closed) return { embeds: [e], components: [] };
-  const rows = [
-    new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(id('ja', poll.id)).setLabel('Ja').setEmoji('✅').setStyle(ButtonStyle.Success),
-      new ButtonBuilder().setCustomId(id('nee', poll.id)).setLabel('Nee').setEmoji('❌').setStyle(ButtonStyle.Danger),
-    ),
-    new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(id('go', poll.id)).setLabel('Doorvoeren').setEmoji('⚖️').setStyle(ButtonStyle.Primary).setDisabled(!t.unanimous),
-      new ButtonBuilder().setCustomId(id('cancel', poll.id)).setLabel('Intrekken').setEmoji('🗑️').setStyle(ButtonStyle.Secondary),
-    ),
-  ];
+  const member = guild.members.cache.get(poll.targetId);
+  touch(poll, member);
+  const voters = await electorate(guild, poll.targetId);
+  const cur = poll.rankIdx;
+  const e = embed(`🥀  KADER-STEMMING  •  ${member?.displayName || poll.tag}`, null, config.color)
+    .setDescription(`# <@${poll.targetId}>\n### Huidige rang: ${rankText(cur)}\n> Elke optie heeft een **eigen stemming**. Doorvoeren kan pas als **het hele kader JA** stemt.\n​`);
+  const av = member?.displayAvatarURL?.({ size: 256 }) || poll.avatar;
+  if (av) e.setThumbnail(av);
+  const rows = [];
+  let anyReady = false;
+  for (const kind of KIND_KEYS) {
+    const k = KINDS[kind];
+    const p = plan(member || { roles: { cache: { has: () => false } } }, kind);
+    const t = tally(poll.votes[kind] || {}, voters);
+    const ready = p.ok && t.unanimous;
+    anyReady ||= ready;
+    const status = !p.ok ? '⛔ Niet mogelijk' : !t.total ? '⚠️ Geen stemgerechtigden' : t.unanimous ? '✅ **UNANIEM**: klaar om door te voeren' : t.nee.length ? '🚫 **Geblokkeerd** (er is nee gestemd)' : `⏳ Nog **${t.open.length}** stem${t.open.length === 1 ? '' : 'men'} nodig`;
+    e.addFields({
+      name: `${k.icon}  ${k.label.toUpperCase()}`,
+      value: p.ok
+        ? `${p.text}\n## ${t.ja.length} ja • ${t.nee.length} nee • ${t.open.length} open\n${bar(t)}\n✅ ${mentions(t.ja)}\n❌ ${mentions(t.nee)}\n⏳ ${mentions(t.open)}\n${status}`
+        : `${p.text}\n${status}`,
+      inline: true,
+    });
+    rows.push(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(cid('ja', poll.targetId, kind)).setLabel(`${k.label}: Ja`).setEmoji('✅').setStyle(ButtonStyle.Success).setDisabled(!p.ok),
+      new ButtonBuilder().setCustomId(cid('nee', poll.targetId, kind)).setLabel(`${k.label}: Nee`).setEmoji('❌').setStyle(ButtonStyle.Danger).setDisabled(!p.ok),
+      new ButtonBuilder().setCustomId(cid('go', poll.targetId, kind)).setLabel(`${k.label} doorvoeren`).setEmoji('⚖️').setStyle(ButtonStyle.Primary).setDisabled(!ready),
+    ));
+  }
+  e.addFields({ name: '▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬', value: `${poll.last ? `📜 **Laatste actie:** ${poll.last.text} (${when(poll.last.at)}, door <@${poll.last.by}>)\n` : ''}🗳️ **Stemgerechtigd:** ${voters.length} kaderleden (het lid zelf stemt niet mee)  •  Zelfde knop nog een keer = stem intrekken` });
   return { embeds: [e], components: rows };
 }
 
-// ---------- bericht plaatsen / terugzetten ----------
-async function pollChannel(client, fallback) {
-  const cid = config.channels.leadPolls;
-  const ch = cid ? await client.channels.fetch(cid).catch(() => null) : null;
-  return ch?.isTextBased?.() ? ch : fallback?.isTextBased?.() ? fallback : null;
+// ---------- berichten plaatsen / terugzetten ----------
+async function pollChannel(client) {
+  const ch = config.channels.leadPolls ? await client.channels.fetch(config.channels.leadPolls).catch(() => null) : null;
+  return ch?.isTextBased?.() ? ch : null;
 }
 
-const reposting = new Set();
-// Controleert of het bericht van een open poll er nog is. Zo niet: opnieuw plaatsen (zonder nieuwe ping).
+const busyMsg = new Set();
+// Staat het bericht er nog? Zo niet, plaats het opnieuw. Geeft true als er nu een bericht is.
 async function ensureMessage(client, poll) {
-  if (reposting.has(poll.id)) return;
-  reposting.add(poll.id);
+  if (busyMsg.has(poll.targetId)) return true;
+  busyMsg.add(poll.targetId);
   try {
     const ch = await client.channels.fetch(poll.channelId).catch(() => null);
-    if (ch) {
-      const msg = await ch.messages.fetch({ message: poll.messageId, force: true }).catch(() => null);
-      if (msg) return;
-    }
+    if (ch && poll.messageId) { const msg = await ch.messages.fetch({ message: poll.messageId, force: true }).catch(() => null); if (msg) return true; }
     const guild = client.guilds.cache.get(config.guildId);
-    const target = (await pollChannel(client, null)) || ch;
-    if (!guild || !target) return;
-    const sent = await target.send(await buildPayload(poll, guild)).catch((err) => { console.error('Poll terugplaatsen mislukt:', err.message); return null; });
-    if (sent) { poll.channelId = sent.channelId; poll.messageId = sent.id; db.save(); console.log(`🗳️ Poll ${poll.id} was verwijderd en is teruggezet.`); }
-  } finally { reposting.delete(poll.id); }
+    const target = (await pollChannel(client)) || ch;
+    if (!guild || !target) return false;
+    const sent = await target.send(await buildPayload(poll, guild)).catch((err) => { console.error('Poll plaatsen mislukt:', err.message); return null; });
+    if (!sent) return false;
+    poll.channelId = sent.channelId; poll.messageId = sent.id; db.save();
+    return true;
+  } finally { busyMsg.delete(poll.targetId); }
 }
-
 async function refreshMessage(client, poll) {
+  if (!(await ensureMessage(client, poll))) return;
   const guild = client.guilds.cache.get(config.guildId);
   const ch = await client.channels.fetch(poll.channelId).catch(() => null);
   const msg = ch ? await ch.messages.fetch({ message: poll.messageId, force: true }).catch(() => null) : null;
-  if (!msg || !guild) return poll.status === 'open' ? ensureMessage(client, poll) : null;
-  return msg.edit(await buildPayload(poll, guild)).catch(() => {});
+  if (msg && guild) await msg.edit(await buildPayload(poll, guild)).catch(() => {});
+}
+async function removePoll(client, poll) {
+  delete polls()[poll.targetId]; db.save(); // eerst uit de opslag, zodat het terugplaatsen niet ingrijpt
+  const ch = await client.channels.fetch(poll.channelId).catch(() => null);
+  const msg = ch ? await ch.messages.fetch({ message: poll.messageId }).catch(() => null) : null;
+  await msg?.delete().catch(() => {});
 }
 
-const openPolls = () => Object.values(polls()).filter((p) => p.status === 'open');
-
-// ---------- poll aanmaken (/poll) ----------
-async function create(i, client) {
-  const user = i.options.getUser('lid');
-  const type = i.options.getString('type');
-  const reden = i.options.getString('reden');
-  const steps = type === 'ontslag' ? 0 : i.options.getInteger('stappen') || 1;
-  if (!TYPES[type]) return '⛔ Onbekend type stemming.';
-  if (user.bot) return '⛔ Je kunt geen stemming over een bot starten.';
-  if (user.id === i.user.id) return '⛔ Je kunt geen stemming over jezelf starten.';
-  const m = await i.guild.members.fetch(user.id).catch(() => null);
-  if (!m) return '⛔ Dit lid zit niet (meer) in de server.';
-  const existing = openPolls().find((p) => p.targetId === user.id);
-  if (existing) return `⛔ Er loopt al een kader-stemming over ${user}: https://discord.com/channels/${i.guildId}/${existing.channelId}/${existing.messageId}`;
-  const p = plan(m, type, steps);
-  if (!p.ok) return `⛔ ${p.msg}`;
-  const ch = await pollChannel(client, i.channel);
-  if (!ch) return '⛔ Ik kan het lead-polls kanaal niet vinden (check `channels.leadPolls` in config.js en de bot-rechten).';
-
-  const poll = {
-    id: crypto.randomBytes(3).toString('hex'),
-    type, steps, reden,
-    targetId: user.id, targetTag: user.username, targetAvatar: user.displayAvatarURL({ size: 256 }),
-    by: i.user.id, createdAt: Date.now(),
-    fromIdx: p.from, change: p.change,
-    votes: isKader(i.member) ? { [i.user.id]: 'ja' } : {}, // wie de stemming start stemt automatisch JA (aanpasbaar)
-    status: 'open', channelId: ch.id, messageId: null,
-  };
-  const ping = config.leadPoll?.pingKader !== false && kaderRoleIds()[0] ? `<@&${kaderRoleIds()[0]}> 🗳️ **Nieuwe kader-stemming:** ${TYPES[type].label.toLowerCase()} van ${user}. Stem hieronder!` : undefined;
-  const sent = await ch.send({ ...(ping ? { content: ping, allowedMentions: { roles: [kaderRoleIds()[0]] } } : {}), ...(await buildPayload(poll, i.guild)) }).catch((err) => { console.error('Poll plaatsen mislukt:', err.message); return null; });
-  if (!sent) return '⛔ De poll kon niet geplaatst worden. Heeft de bot rechten om in het lead-polls kanaal te schrijven en embeds te sturen?';
-  poll.messageId = sent.id;
-  polls()[poll.id] = poll;
-  prune();
-  db.save();
-  logAction(client, i, `🗳️ Kader-stemming gestart`, `**${TYPES[type].label}** voor ${user}.\nReden: ${reden}`);
-  return `✅ Stemming gestart in <#${ch.id}>: https://discord.com/channels/${i.guildId}/${ch.id}/${sent.id}`;
-}
-
-function prune() {
-  const cutoff = Date.now() - 30 * 86400000;
-  for (const [k, p] of Object.entries(polls())) if (p.status !== 'open' && (p.closedAt || 0) < cutoff) delete polls()[k];
+// ---------- /poll: embeds voor alle gangleden aanmaken of bijwerken ----------
+// onlyId = alleen dit lid. Geeft { created, refreshed, removed, skipped } terug.
+async function sync(client, guild, { onlyId = null, progress = null } = {}) {
+  const ch = await pollChannel(client);
+  if (!ch) throw new Error('Ik kan het lead-polls kanaal niet vinden (check `channels.leadPolls` in config.js en de bot-rechten).');
+  await loadMembers(guild, true);
+  const all = [...guild.members.cache.values()];
+  const want = all.filter((m) => (onlyId ? m.id === onlyId : true) && eligible(m)).sort((a, b) => rankIdx(b) - rankIdx(a));
+  const res = { created: 0, refreshed: 0, removed: 0, failed: 0 };
+  let n = 0;
+  for (const m of want) {
+    let poll = polls()[m.id];
+    try {
+      if (!poll) {
+        poll = polls()[m.id] = { targetId: m.id, tag: m.user.username, avatar: m.user.displayAvatarURL({ size: 256 }), channelId: ch.id, messageId: null, rankIdx: rankIdx(m), votes: { promo: {}, demote: {}, ontslag: {} }, last: null };
+        const sent = await ch.send(await buildPayload(poll, guild));
+        poll.messageId = sent.id; db.save(); res.created++;
+      } else { await refreshMessage(client, poll); res.refreshed++; }
+    } catch (err) {
+      console.error(`Poll voor ${m.user.username} mislukt:`, err.message); res.failed++;
+      if (poll && !poll.messageId) delete polls()[m.id];
+    }
+    if (progress && ++n % 5 === 0) progress(n, want.length).catch?.(() => {});
+  }
+  if (!onlyId) {
+    for (const poll of Object.values(polls())) {
+      const m = guild.members.cache.get(poll.targetId);
+      if (!m || !eligible(m)) { await removePoll(client, poll); res.removed++; }
+    }
+  }
+  return res;
 }
 
 // ---------- doorvoeren ----------
@@ -215,23 +205,26 @@ const post = async (client, keys, payload) => {
 };
 const roleOf = (guild, rid) => (rid ? guild.roles.cache.get(rid) : null);
 
-async function run(client, guild, poll, i, t) {
+async function run(client, guild, poll, kind, i, t) {
   const m = await guild.members.fetch(poll.targetId).catch(() => null);
   if (!m) return { ok: false, text: 'Dit lid zit niet meer in de server.' };
   const cur = rankIdx(m);
-  if (cur !== poll.fromIdx) return { ok: false, text: `De rang van ${m} is veranderd sinds de stemming begon (nu: ${cur !== -1 ? ranks[cur].name : 'geen rang'}). Trek deze poll in en start een nieuwe.` };
+  if (cur !== poll.rankIdx) return { ok: false, text: 'De rang van dit lid is veranderd. De stemmen zijn gereset, stem opnieuw.' };
+  const p = plan(m, kind);
+  if (!p.ok) return { ok: false, text: 'Deze actie is niet (meer) mogelijk.' };
+  const reden = 'Kader-stemming (unaniem)';
   const stemming = `**Stemming:** unaniem kader (${t.ja.length}/${t.total})`;
+  const door = `Kader-stemming, doorgevoerd door <@${i.user.id}>`;
 
-  if (poll.type === 'ontslag') {
-    const res = await autoDismiss(client, guild, m, cur, { reden: `${poll.reden} (kader-stemming)`, door: 'Kader-stemming (unaniem)', discordKick: false, fallbackChannel: null });
+  if (kind === 'ontslag') {
+    const res = await autoDismiss(client, guild, m, cur, { reden, door, discordKick: false, fallbackChannel: null });
     if (!res.ok) return { ok: false, text: res.text };
-    logAction(client, i, '📤 Ontslagen (kader-stemming)', `${m} ontslagen na unaniem kader-akkoord.\nReden: ${poll.reden}`);
-    return { ok: true, text: `📤 ${m} is uit de gang gezet.` };
+    logAction(client, i, '📤 Ontslagen (kader-stemming)', `${m} ontslagen na unaniem kader-akkoord (${t.ja.length}/${t.total}).`);
+    return { ok: true, text: `ontslag van ${m.user.username}`, short: `📤 ${m} is uit de gang gezet.` };
   }
 
-  const up = poll.type === 'promo';
-  const idx = up ? cur + poll.steps : cur - poll.steps;
-  if (!ranks[idx]) return { ok: false, text: 'Deze rang bestaat niet (meer). Start een nieuwe poll.' };
+  const up = kind === 'promo';
+  const idx = p.to;
   const newRole = roleOf(guild, ranks[idx].id);
   const oldRole = roleOf(guild, ranks[cur].id);
   if (!newRole || !oldRole) return { ok: false, text: 'Een rang-rol uit config.js bestaat niet in deze server.' };
@@ -241,7 +234,7 @@ async function run(client, guild, poll, i, t) {
   for (const r of [newRole, oldRole, lc?.role]) {
     if (r && !canManageRole(guild, r)) return { ok: false, text: `Ik kan de rol **${r.name}** niet beheren. Zet de bot-rol in Serverinstellingen > Rollen **boven** deze rol.` };
   }
-  const why = `${up ? 'Promo' : 'Demote'} via kader-stemming (voorgesteld door ${poll.by}): ${poll.reden}`;
+  const why = `${up ? 'Promo' : 'Demote'} via kader-stemming (doorgevoerd door ${i.user.tag})`;
   try {
     for (const r of ranks) if (r.id !== newRole.id && m.roles.cache.has(r.id)) await m.roles.remove(r.id, why);
     if (!m.roles.cache.has(newRole.id)) await m.roles.add(newRole, why);
@@ -252,13 +245,13 @@ async function run(client, guild, poll, i, t) {
 
   const leadText = lc ? `\n**Leiding-rol:** ${lc.add ? '➕' : '➖'} ${lc.role}` : '';
   const e = up
-    ? embed('📈 Promotie', `${m} is gepromoveerd!\n\n**${ranks[cur].name}** ➜ ${newRole}${leadText}\n**Door:** Kader-stemming (voorgesteld door <@${poll.by}>)\n${stemming}\n**Reden:** ${poll.reden}`, config.logColor)
-    : embed('📉 Degradatie', `${m} is gedegradeerd.\n\n**${ranks[cur].name}** ➜ ${newRole}${leadText}\n**Door:** Kader-stemming (voorgesteld door <@${poll.by}>)\n${stemming}\n**Reden:** ${poll.reden}`, config.darkColor);
+    ? embed('📈 Promotie', `${m} is gepromoveerd!\n\n**${ranks[cur].name}** ➜ ${newRole}${leadText}\n**Door:** ${door}\n${stemming}\n**Reden:** ${reden}`, config.logColor)
+    : embed('📉 Degradatie', `${m} is gedegradeerd.\n\n**${ranks[cur].name}** ➜ ${newRole}${leadText}\n**Door:** ${door}\n${stemming}\n**Reden:** ${reden}`, config.darkColor);
   await dm(m.user, e);
   await post(client, up || !config.channels.demoties ? ['promoties'] : ['demoties'], { content: `${m}`, embeds: [e] });
-  logAction(client, i, up ? '📈 Promotie (kader-stemming)' : '📉 Degradatie (kader-stemming)', `${m} ${up ? 'gepromoveerd' : 'gedegradeerd'} van **${ranks[cur].name}** naar **${ranks[idx].name}** na unaniem kader-akkoord.\nReden: ${poll.reden}`);
+  logAction(client, i, up ? '📈 Promotie (kader-stemming)' : '📉 Degradatie (kader-stemming)', `${m} ${up ? 'gepromoveerd' : 'gedegradeerd'} van **${ranks[cur].name}** naar **${ranks[idx].name}** na unaniem kader-akkoord (${t.ja.length}/${t.total}).`);
   scheduleLedenlijst(client, guild);
-  return { ok: true, text: `${up ? '📈' : '📉'} ${m}: **${ranks[cur].name}** ➜ **${ranks[idx].name}**` };
+  return { ok: true, text: `${KINDS[kind].label.toLowerCase()}: ${ranks[cur].name} ➜ ${ranks[idx].name}`, short: `${up ? '📈' : '📉'} ${m}: **${ranks[cur].name}** ➜ **${ranks[idx].name}**` };
 }
 
 // ---------- knoppen ----------
@@ -266,76 +259,79 @@ const busy = new Set();
 const reply = (i, content) => ((i.deferred || i.replied) ? i.editReply({ content }) : i.reply({ content, flags: E }));
 
 async function onButton(i, client) {
-  const [, action, pollId] = i.customId.split(':');
-  const poll = polls()[pollId];
-  if (!poll) return reply(i, '⛔ Deze stemming bestaat niet meer.');
-  if (poll.status !== 'open') return reply(i, 'ℹ️ Deze stemming is al afgerond.');
-  const kader = isKader(i.member);
+  const [, action, targetId, kind] = i.customId.split(':');
+  const poll = polls()[targetId];
+  if (!poll || !KINDS[kind]) return reply(i, '⛔ Deze stemming bestaat niet meer. Gebruik `/poll` om de embeds te vernieuwen.');
+  if (!isKader(i.member)) return reply(i, '⛔ Alleen leden van het **kader** kunnen hier stemmen en doorvoeren.');
+  const live = i.guild.members.cache.get(targetId);
+  touch(poll, live);
 
   if (action === 'ja' || action === 'nee') {
-    if (!kader) return reply(i, '⛔ Alleen leden van het **kader** mogen stemmen.');
-    if (i.user.id === poll.targetId) return reply(i, '⛔ Je kunt niet stemmen over jezelf.');
-    if (poll.votes[i.user.id] === action) delete poll.votes[i.user.id]; // nog een keer dezelfde knop = stem intrekken
-    else poll.votes[i.user.id] = action;
+    if (i.user.id === targetId) return reply(i, '⛔ Je kunt niet stemmen over jezelf.');
+    const v = (poll.votes[kind] ||= {});
+    if (v[i.user.id] === action) delete v[i.user.id]; else v[i.user.id] = action; // zelfde knop nog een keer = stem intrekken
     db.save();
     await i.deferUpdate();
-    return i.editReply(await buildPayload(poll, i.guild));
-  }
-
-  if (action === 'cancel') {
-    if (i.user.id !== poll.by && !isFullAccess(i.member)) return reply(i, '⛔ Alleen degene die de stemming startte (of de beheerders) kan hem intrekken.');
-    if (busy.has(poll.id)) return reply(i, '⏳ Deze stemming wordt op dit moment doorgevoerd.');
-    poll.finalVoters = await electorate(i.guild, poll.targetId);
-    Object.assign(poll, { status: 'cancelled', closedBy: i.user.id, closedAt: Date.now() });
-    db.save();
-    await i.deferUpdate();
-    logAction(client, i, '🗑️ Kader-stemming ingetrokken', `${TYPES[poll.type].label} voor <@${poll.targetId}> ingetrokken.`);
     return i.editReply(await buildPayload(poll, i.guild));
   }
 
   if (action === 'go') {
-    if (!kader) return reply(i, '⛔ Alleen leden van het **kader** mogen doorvoeren.');
-    if (busy.has(poll.id)) return reply(i, '⏳ Deze stemming wordt al doorgevoerd.');
-    busy.add(poll.id);
+    if (i.user.id === targetId) return reply(i, '⛔ Je kunt jezelf niet doorvoeren.');
+    if (busy.has(targetId)) return reply(i, '⏳ Er wordt al iets doorgevoerd voor dit lid.');
+    busy.add(targetId);
     try {
       await i.deferReply({ flags: E });
-      const voters = await electorate(i.guild, poll.targetId);
-      const t = tally(poll, voters);
+      const t = tally(poll.votes[kind] || {}, await electorate(i.guild, targetId));
       if (!t.unanimous) { await i.editReply({ content: '⛔ Nog niet iedereen van het kader heeft **JA** gestemd.' }); return refreshMessage(client, poll); }
-      const res = await run(client, i.guild, poll, i, t);
+      const res = await run(client, i.guild, poll, kind, i, t);
       if (!res.ok) return i.editReply({ content: `⛔ Doorvoeren mislukt: ${res.text}` });
-      Object.assign(poll, { status: 'executed', closedBy: i.user.id, closedAt: Date.now(), finalVoters: voters, result: res.text });
+      poll.votes = { promo: {}, demote: {}, ontslag: {} };
+      poll.last = { text: res.text, by: i.user.id, at: Date.now() };
+      const after = await i.guild.members.fetch(targetId).catch(() => null);
+      poll.rankIdx = after ? rankIdx(after) : poll.rankIdx;
       db.save();
-      await refreshMessage(client, poll);
-      return i.editReply({ content: `✅ Doorgevoerd. ${res.text}` });
-    } finally { busy.delete(poll.id); }
+      if (kind === 'ontslag') await removePoll(client, poll); // geen ganglid meer: embed opruimen
+      else await refreshMessage(client, poll);
+      return i.editReply({ content: `✅ Doorgevoerd. ${res.short}` });
+    } finally { busy.delete(targetId); }
   }
 }
 
-// ---------- events: terugplaatsen bij verwijderen + live bijwerken ----------
+// ---------- events ----------
 let listeners = [];
 let timers = [];
 const on = (client, ev, fn) => { client.on(ev, fn); listeners.push([ev, fn]); };
 
 function init(client) {
-  const byMessage = (mid) => openPolls().find((p) => p.messageId === mid);
-  const checkAll = () => Promise.all(openPolls().map((p) => ensureMessage(client, p))).catch(() => {});
+  const byMessage = (mid) => Object.values(polls()).find((p) => p.messageId === mid);
+  const checkAll = async () => { for (const p of Object.values(polls())) await ensureMessage(client, p).catch(() => {}); };
 
-  // Bericht verwijderd (ook via /purge of bulk delete)? Direct terugzetten.
+  // Embed verwijderd (ook via /purge of bulk delete)? Terugzetten.
   on(client, Events.MessageDelete, (msg) => { const p = byMessage(msg.id); if (p) setTimeout(() => ensureMessage(client, p), 1500); });
   on(client, Events.MessageBulkDelete, (msgs) => { for (const mid of msgs.keys()) { const p = byMessage(mid); if (p) setTimeout(() => ensureMessage(client, p), 1500); } });
 
-  // Kader-rol erbij/eraf: stand van open polls opnieuw tonen (wie mag stemmen verandert)
-  let refreshTimer = null;
-  const scheduleRefresh = () => { clearTimeout(refreshTimer); refreshTimer = setTimeout(() => openPolls().forEach((p) => refreshMessage(client, p)), 3000); };
+  // Rang/rollen van een lid veranderd: embed bijwerken (of opruimen als diegene geen ganglid meer is)
+  const timersByMember = new Map();
+  const later = (id, fn, ms = 2500) => { clearTimeout(timersByMember.get(id)); timersByMember.set(id, setTimeout(fn, ms)); };
   on(client, Events.GuildMemberUpdate, (a, b) => {
-    if (b.guild.id !== config.guildId || !openPolls().length) return;
-    if (a.partial || kaderRoleIds().some((r) => a.roles.cache.has(r) !== b.roles.cache.has(r))) scheduleRefresh();
+    if (b.guild.id !== config.guildId) return;
+    const poll = polls()[b.id];
+    if (poll) later(b.id, () => (eligible(b) ? refreshMessage(client, poll) : removePoll(client, poll)));
   });
-  on(client, Events.GuildMemberRemove, (m) => { if (m.guild.id === config.guildId && openPolls().length && isKader(m)) scheduleRefresh(); });
+  on(client, Events.GuildMemberRemove, (m) => {
+    if (m.guild.id !== config.guildId) return;
+    const poll = polls()[m.id];
+    if (poll) removePoll(client, poll);
+    else if (isKader(m)) later('kader', () => Object.values(polls()).forEach((p) => refreshMessage(client, p)), 3000);
+  });
+  // Kader-rol erbij/eraf: stemgerechtigden veranderen, dus alle embeds opnieuw tonen
+  on(client, Events.GuildMemberUpdate, (a, b) => {
+    if (b.guild.id !== config.guildId || a.partial) return;
+    if (kaderRoleIds().some((r) => a.roles.cache.has(r) !== b.roles.cache.has(r))) later('kader', () => Object.values(polls()).forEach((p) => refreshMessage(client, p)), 3000);
+  });
 
   client.once(Events.ClientReady, () => {
-    timers.push(setTimeout(() => { checkAll(); openPolls().forEach((p) => refreshMessage(client, p)); }, 10000));
+    timers.push(setTimeout(checkAll, 10000));
     timers.push(setInterval(checkAll, 5 * 60 * 1000));
   });
 }
@@ -344,4 +340,4 @@ function destroy(client) {
   listeners = []; timers.forEach((t) => { clearTimeout(t); clearInterval(t); }); timers = [];
 }
 
-module.exports = { init, destroy, create, onButton, PREFIX, TYPES, plan, tally };
+module.exports = { init, destroy, sync, onButton, eligible, PREFIX, KINDS, plan, tally };
