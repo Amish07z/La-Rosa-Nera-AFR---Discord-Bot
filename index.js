@@ -17,6 +17,7 @@ if (config.messageLog?.enabled !== false) {
 }
 // Prefixcommando's vereisen deze intents, ook wanneer message-logging uitstaat.
 if (!intents.includes(I.GuildMessages)) intents.push(I.GuildMessages);
+if (!intents.includes(I.GuildMessageReactions)) intents.push(I.GuildMessageReactions); // kader-stemmingen (/poll) gaan met reacties
 if (!intents.includes(I.MessageContent)) intents.push(I.MessageContent);
 const client = new Client({
   intents,

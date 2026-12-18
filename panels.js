@@ -402,7 +402,7 @@ const OVERZICHT = [
     ['/demote <stappen> <user> <reden>', 'Demoveer een lid'],
     ['/aangenomen <user> <rang> <reden>', 'Neem een nieuw lid aan'],
     ['/ontslagen <user> <reden>', 'Ontsla een lid'],
-    ['/poll [lid]', 'Plaats in lead-polls een stem-embed voor elk ganglid (kader stemt Ja/Nee over promotie, demotie of ontslag)'],
+    ['/poll [lid]', 'Plaats in lead-polls een klein embedje per ganglid; het kader stemt met ✅ promo, ❌ demo of ➖ neutraal'],
     ['/warn <nummer> <user> <reden>', 'Geef een waarschuwing'],
     ['/removewarn <speler> <nummer> <reden>', 'Trek een waarschuwing in (kies uit de lijst)'],
     ['/blacklist <user> <reden> [duur]', 'Blacklist een gebruiker'],

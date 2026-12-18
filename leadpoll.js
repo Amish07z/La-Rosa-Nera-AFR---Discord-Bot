@@ -1,11 +1,12 @@
 // La Rosa Nera | AFR – kader-stemmingen (/poll)
-// /poll plaatst in het lead-polls kanaal (config.channels.leadPolls) voor ELK ganglid een eigen embed (behalve de rangen in
-// config.leadPoll.excludedRoleIds: El Jefe, Subjefe, Consigliere, Caporegime Jefe). In elke embed kan het KADER stemmen over
-// 3 opties: 📈 Promotie, 📉 Demotie, 📤 Ontslag. Elke optie heeft Ja / Nee en een eigen Doorvoeren-knop, die pas actief wordt als
-// ALLE kaderleden (behalve het lid zelf) Ja hebben gestemd.
-// - Alles staat in data.json (db.data.memberPolls): knoppen werken na een herstart.
+// /poll plaatst in het lead-polls kanaal (config.channels.leadPolls) voor ELK ganglid een klein embedje (behalve de rangen in
+// config.leadPoll.excludedRoleIds: El Jefe, Subjefe, Consigliere, Caporegime Jefe). Het KADER stemt met een reactie onder het embedje:
+//   ✅ = promotie   ❌ = demotie   ➖ = neutraal (blijft zoals hij is)
+// Je kiest 1 reactie; kies je een andere, dan verhuist je stem. Zijn ALLE kaderleden (behalve het lid zelf) het eens over promotie of
+// demotie, dan verschijnt er een knop "Doorvoeren" onder het embedje.
+// - Alles staat in data.json (db.data.memberPolls): werkt na een herstart door.
 // - De embeds verdwijnen niet: wordt er een verwijderd, dan plaatst de bot hem terug (direct + elke 5 min controle).
-// - Verandert de rang van een lid (ook handmatig), dan worden de stemmen van dat lid gereset en wordt de embed bijgewerkt.
+// - Verandert de rang van een lid (ook handmatig), dan worden de stemmen van dat lid gereset.
 const { Events, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const config = require('./config');
 const db = require('./db');
@@ -18,24 +19,24 @@ const leadFrom = ranks.findIndex((r) => r.name === config.leadFromRank);
 const rankIdx = (m) => { let idx = -1; ranks.forEach((r, n) => { if (m.roles.cache.has(r.id)) idx = n; }); return idx; };
 const rankText = (n) => (ranks[n] ? `${ranks[n].emoji} **${ranks[n].name}**` : '*geen rang*');
 
-// De opties per lid. Een nieuwe optie toevoegen = hier een regel + in plan() en run() afhandelen.
+// De 3 stemmen en hun reactie. promo/demote kunnen worden doorgevoerd, neutral niet (er verandert niets).
 const KINDS = {
-  promo: { label: 'Promotie', icon: '📈' },
-  demote: { label: 'Demotie', icon: '📉' },
-  ontslag: { label: 'Ontslag', icon: '📤' },
+  promo: { label: 'Promo', long: 'Promotie', emoji: '✅' },
+  demote: { label: 'Demo', long: 'Demotie', emoji: '❌' },
+  neutral: { label: 'Neutraal', long: 'Neutraal', emoji: '➖' },
 };
 const KIND_KEYS = Object.keys(KINDS);
+const KIND_BY_EMOJI = Object.fromEntries(KIND_KEYS.map((k) => [KINDS[k].emoji, k]));
 
 const polls = () => (db.data.memberPolls ||= {});
 const kaderRoleIds = () => [...new Set([...(config.kaderRoleIds || []), config.leadRoleId].filter(Boolean))];
-const isKader = (member) => kaderRoleIds().some((id) => member.roles.cache.has(id));
+const isKader = (member) => !!member && kaderRoleIds().some((id) => member.roles.cache.has(id));
 const excludedRoleIds = () => config.leadPoll?.excludedRoleIds || [];
 const PREFIX = 'lp';
 const cid = (action, targetId, kind) => `${PREFIX}:${action}:${targetId}:${kind}`;
 
 // Wie krijgt een embed? Elk ganglid (rang of gangrol), geen bots, niet de uitgesloten rangen.
 const eligible = (m) => !m.user.bot && (rankIdx(m) !== -1 || m.roles.cache.has(config.gangRoleId)) && !excludedRoleIds().some((r) => m.roles.cache.has(r));
-// Promotie mag naar elke rang erboven (dus ook Caporegime ➜ Consigliere): wie de uitgesloten rangen heeft krijgt zelf geen embed
 const maxPromoIdx = ranks.length - 1;
 
 // ---------- wie mag stemmen? ----------
@@ -48,82 +49,67 @@ async function electorate(guild, excludeId) {
   await loadMembers(guild);
   return [...guild.members.cache.values()].filter((m) => !m.user.bot && m.id !== excludeId && isKader(m)).map((m) => m.id);
 }
+// votes = { userId: 'promo' | 'demote' | 'neutral' }. Alleen stemmen van huidige kaderleden tellen mee.
 function tally(votes, voters) {
-  const ja = voters.filter((v) => votes[v] === 'ja');
-  const nee = voters.filter((v) => votes[v] === 'nee');
-  const open = voters.filter((v) => !votes[v]);
-  return { ja, nee, open, total: voters.length, unanimous: voters.length > 0 && ja.length === voters.length };
+  const by = { promo: [], demote: [], neutral: [] };
+  for (const v of voters) if (by[votes[v]]) by[votes[v]].push(v);
+  const open = voters.filter((v) => !by[votes[v]]);
+  const unanimousKind = voters.length > 0 ? KIND_KEYS.find((k) => by[k].length === voters.length) || null : null;
+  return { by, open, total: voters.length, unanimousKind };
 }
 
 // ---------- plan: wat gebeurt er als dit wordt doorgevoerd? ----------
-// Elke knop is altijd bruikbaar voor wie een embed heeft:
 // - promotie zonder rang = start als Recluta; demotie op de laagste rang (of zonder rang) = ontslag (net als bij een automatische warn-demotie)
 function plan(member, kind) {
   const cur = rankIdx(member);
-  if (kind === 'ontslag') return { ok: true, to: null, text: '➜ **Uit La Rosa Nera**' };
+  if (kind === 'neutral') return { ok: true, to: cur, text: '' };
   if (kind === 'promo') {
-    if (cur + 1 > maxPromoIdx) return { ok: false, text: '*n.v.t. (hoogste rang)*' };
+    if (cur + 1 > maxPromoIdx) return { ok: false, text: '➜ *n.v.t.*' };
     return { ok: true, to: cur + 1, text: `➜ ${rankText(cur + 1)}` };
   }
-  if (cur <= 0) return { ok: true, to: null, dismiss: true, text: '➜ **Uit La Rosa Nera** *(laagste rang)*' };
+  if (cur <= 0) return { ok: true, to: null, dismiss: true, text: '➜ **Uit LRN**' };
   return { ok: true, to: cur - 1, text: `➜ ${rankText(cur - 1)}` };
 }
 
-// ---------- de (grote) embed ----------
-const mentions = (ids, limit = 300) => {
-  if (!ids.length) return '—';
+// ---------- het (kleine) embedje ----------
+const mentions = (ids, limit = 150) => {
   let out = '', n = 0;
   for (const uid of ids) { const t = `<@${uid}> `; if ((out + t).length > limit) break; out += t; n++; }
   return out.trim() + (n < ids.length ? ` …+${ids.length - n}` : '');
 };
-function bar(t) {
-  const max = 12, scale = t.total > max ? max / t.total : 1;
-  const ja = Math.round(t.ja.length * scale), nee = Math.round(t.nee.length * scale);
-  const open = Math.max(0, Math.min(max, Math.round(t.total * scale)) - ja - nee);
-  return '🟩'.repeat(ja) + '🟥'.repeat(nee) + '⬛'.repeat(open) || '⬛';
-}
-const when = (ms) => `<t:${Math.floor(ms / 1000)}:R>`;
 
-// Rang veranderd sinds de stemmen? Dan zijn ze niet meer geldig.
+// Rang veranderd sinds de stemmen? Dan zijn ze niet meer geldig. Geeft true terug als er gereset is.
 function touch(poll, member) {
-  if (!member) return;
+  if (!member) return false;
   const cur = rankIdx(member);
-  if (poll.rankIdx !== cur) { poll.rankIdx = cur; poll.votes = { promo: {}, demote: {}, ontslag: {} }; db.save(); }
+  const oldFormat = poll.votes && (poll.votes.promo !== undefined || poll.votes.demote !== undefined || poll.votes.ontslag !== undefined);
+  if (poll.rankIdx !== cur || oldFormat || !poll.votes) { poll.rankIdx = cur; poll.votes = {}; db.save(); return true; }
+  return false;
 }
 
 async function buildPayload(poll, guild) {
   const member = guild.members.cache.get(poll.targetId);
-  touch(poll, member);
   const voters = await electorate(guild, poll.targetId);
-  const cur = poll.rankIdx;
-  const e = embed(`🥀  KADER-STEMMING  •  ${member?.displayName || poll.tag}`, null, config.color)
-    .setDescription(`# <@${poll.targetId}>\n### Huidige rang: ${rankText(cur)}\n> Elke optie heeft een **eigen stemming**. Doorvoeren kan pas als **het hele kader JA** stemt.\n​`);
-  const av = member?.displayAvatarURL?.({ size: 256 }) || poll.avatar;
-  if (av) e.setThumbnail(av);
-  const rows = [];
-  let anyReady = false;
-  for (const kind of KIND_KEYS) {
-    const k = KINDS[kind];
-    const p = plan(member || { roles: { cache: { has: () => false } } }, kind);
-    const t = tally(poll.votes[kind] || {}, voters);
-    const ready = p.ok && t.unanimous;
-    anyReady ||= ready;
-    const status = !p.ok ? '⛔ Niet mogelijk' : !t.total ? '⚠️ Geen stemgerechtigden' : t.unanimous ? '✅ **UNANIEM**: klaar om door te voeren' : t.nee.length ? '🚫 **Geblokkeerd** (er is nee gestemd)' : `⏳ Nog **${t.open.length}** stem${t.open.length === 1 ? '' : 'men'} nodig`;
-    e.addFields({
-      name: `${k.icon}  ${k.label.toUpperCase()}`,
-      value: p.ok
-        ? `${p.text}\n## ${t.ja.length} ja • ${t.nee.length} nee • ${t.open.length} open\n${bar(t)}\n✅ ${mentions(t.ja)}\n❌ ${mentions(t.nee)}\n⏳ ${mentions(t.open)}\n${status}`
-        : `${p.text}\n${status}`,
-      inline: true,
-    });
-    rows.push(new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(cid('ja', poll.targetId, kind)).setLabel(`${k.label}: Ja`).setEmoji('✅').setStyle(ButtonStyle.Success).setDisabled(!p.ok),
-      new ButtonBuilder().setCustomId(cid('nee', poll.targetId, kind)).setLabel(`${k.label}: Nee`).setEmoji('❌').setStyle(ButtonStyle.Danger).setDisabled(!p.ok),
-      new ButtonBuilder().setCustomId(cid('go', poll.targetId, kind)).setLabel(`${k.label} doorvoeren`).setEmoji('⚖️').setStyle(ButtonStyle.Primary).setDisabled(!ready),
-    ));
+  const t = tally(poll.votes || {}, voters);
+  const probe = member || { roles: { cache: { has: () => false } } };
+  const line = (kind) => {
+    const k = KINDS[kind], p = plan(probe, kind), ids = t.by[kind];
+    return `${k.emoji} **${k.label}**${p.text ? ` ${p.text}` : ''} · **${ids.length}**${ids.length ? ` — ${mentions(ids)}` : ''}`;
+  };
+  const uk = t.unanimousKind;
+  const status = !t.total ? '⚠️ Geen stemgerechtigden'
+    : uk === 'neutral' ? '➖ Unaniem neutraal: geen wijziging'
+    : uk ? `✅ **Unaniem: ${KINDS[uk].long.toLowerCase()}** — klik op *Doorvoeren*`
+    : t.open.length ? `⏳ Nog **${t.open.length}** te gaan`
+    : '⚖️ Het kader is het niet eens';
+  const e = embed(null, `<@${poll.targetId}> • ${rankText(poll.rankIdx)}\n${KIND_KEYS.map(line).join('\n')}\n${status}`, uk && uk !== 'neutral' ? config.logColor : config.color)
+    .setFooter(null).setTimestamp(null);
+  const components = [];
+  if (uk && uk !== 'neutral' && plan(probe, uk).ok) {
+    components.push(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(cid('go', poll.targetId, uk)).setLabel(`${KINDS[uk].long} doorvoeren`).setEmoji('⚖️').setStyle(ButtonStyle.Primary)));
   }
-  e.addFields({ name: '▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬', value: `${poll.last ? `📜 **Laatste actie:** ${poll.last.text} (${when(poll.last.at)}, door <@${poll.last.by}>)\n` : ''}🗳️ **Stemgerechtigd:** ${voters.length} kaderleden (het lid zelf stemt niet mee)  •  Zelfde knop nog een keer = stem intrekken` });
-  return { embeds: [e], components: rows };
+  return { embeds: [e], components };
 }
 
 // ---------- berichten plaatsen / terugzetten ----------
@@ -131,30 +117,47 @@ async function pollChannel(client) {
   const ch = config.channels.leadPolls ? await client.channels.fetch(config.channels.leadPolls).catch(() => null) : null;
   return ch?.isTextBased?.() ? ch : null;
 }
+// De bot zet zelf de 3 stem-reacties onder het embedje (alleen wat ontbreekt)
+async function ensureReactions(msg) {
+  for (const k of KIND_KEYS) {
+    const r = msg.reactions.cache.get(KINDS[k].emoji);
+    if (!r?.me) await msg.react(KINDS[k].emoji).catch(() => {});
+  }
+}
 
 const busyMsg = new Set();
-// Staat het bericht er nog? Zo niet, plaats het opnieuw. Geeft true als er nu een bericht is.
+// Staat het bericht er nog? Zo niet, plaats het opnieuw. Geeft het bericht terug (of null).
 async function ensureMessage(client, poll) {
-  if (busyMsg.has(poll.targetId)) return true;
+  if (busyMsg.has(poll.targetId)) return null;
   busyMsg.add(poll.targetId);
   try {
     const ch = await client.channels.fetch(poll.channelId).catch(() => null);
-    if (ch && poll.messageId) { const msg = await ch.messages.fetch({ message: poll.messageId, force: true }).catch(() => null); if (msg) return true; }
+    if (ch && poll.messageId) { const msg = await ch.messages.fetch({ message: poll.messageId, force: true }).catch(() => null); if (msg) return msg; }
     const guild = client.guilds.cache.get(config.guildId);
     const target = (await pollChannel(client)) || ch;
-    if (!guild || !target) return false;
+    if (!guild || !target) return null;
+    poll.votes = {}; // nieuw bericht = nog geen reacties
     const sent = await target.send(await buildPayload(poll, guild)).catch((err) => { console.error('Poll plaatsen mislukt:', err.message); return null; });
-    if (!sent) return false;
+    if (!sent) return null;
     poll.channelId = sent.channelId; poll.messageId = sent.id; db.save();
-    return true;
+    await ensureReactions(sent);
+    return sent;
   } finally { busyMsg.delete(poll.targetId); }
 }
-async function refreshMessage(client, poll) {
-  if (!(await ensureMessage(client, poll))) return;
+// clear = alle reacties weghalen (stemmen gereset) en de bot-reacties opnieuw zetten
+async function refreshMessage(client, poll, { clear = false } = {}) {
   const guild = client.guilds.cache.get(config.guildId);
-  const ch = await client.channels.fetch(poll.channelId).catch(() => null);
-  const msg = ch ? await ch.messages.fetch({ message: poll.messageId, force: true }).catch(() => null) : null;
-  if (msg && guild) await msg.edit(await buildPayload(poll, guild)).catch(() => {});
+  if (!guild) return;
+  let msg = await ensureMessage(client, poll);
+  if (!msg) { // ensureMessage gaf null: bezig, of het bericht was er en is nu net geplaatst
+    const ch = await client.channels.fetch(poll.channelId).catch(() => null);
+    msg = ch ? await ch.messages.fetch({ message: poll.messageId, force: true }).catch(() => null) : null;
+    if (!msg) return;
+  }
+  if (touch(poll, guild.members.cache.get(poll.targetId))) clear = true;
+  if (clear) { await msg.reactions.removeAll().catch(() => {}); poll.votes = {}; db.save(); }
+  await msg.edit(await buildPayload(poll, guild)).catch(() => {});
+  await ensureReactions(msg);
 }
 async function removePoll(client, poll) {
   delete polls()[poll.targetId]; db.save(); // eerst uit de opslag, zodat het terugplaatsen niet ingrijpt
@@ -163,8 +166,30 @@ async function removePoll(client, poll) {
   await msg?.delete().catch(() => {});
 }
 
+// Leest de reacties onder het bericht en zet de stemmen daarnaar (voor als de bot uit stond, of na /poll).
+async function reconcile(client, poll) {
+  const guild = client.guilds.cache.get(config.guildId);
+  const ch = await client.channels.fetch(poll.channelId).catch(() => null);
+  const msg = ch ? await ch.messages.fetch({ message: poll.messageId, force: true }).catch(() => null) : null;
+  if (!guild || !msg) return;
+  const votes = {};
+  for (const k of KIND_KEYS) {
+    const r = msg.reactions.cache.get(KINDS[k].emoji);
+    if (!r) continue;
+    const users = await r.users.fetch().catch(() => null);
+    for (const u of users?.values() || []) {
+      if (u.bot) continue;
+      const m = guild.members.cache.get(u.id) || await guild.members.fetch(u.id).catch(() => null);
+      if (!isKader(m) || u.id === poll.targetId) { r.users.remove(u.id).catch(() => {}); continue; }
+      if (votes[u.id]) { r.users.remove(u.id).catch(() => {}); continue; } // 1 stem per persoon: de eerste optie blijft
+      votes[u.id] = k;
+    }
+  }
+  poll.votes = votes; db.save();
+}
+
 // ---------- /poll: embeds voor alle gangleden aanmaken of bijwerken ----------
-// onlyId = alleen dit lid. Geeft { created, refreshed, removed, skipped } terug.
+// onlyId = alleen dit lid. Geeft { created, refreshed, removed, failed } terug.
 async function sync(client, guild, { onlyId = null, progress = null } = {}) {
   const ch = await pollChannel(client);
   if (!ch) throw new Error('Ik kan het lead-polls kanaal niet vinden (check `channels.leadPolls` in config.js en de bot-rechten).');
@@ -177,15 +202,22 @@ async function sync(client, guild, { onlyId = null, progress = null } = {}) {
     let poll = polls()[m.id];
     try {
       if (!poll) {
-        poll = polls()[m.id] = { targetId: m.id, tag: m.user.username, avatar: m.user.displayAvatarURL({ size: 256 }), channelId: ch.id, messageId: null, rankIdx: rankIdx(m), votes: { promo: {}, demote: {}, ontslag: {} }, last: null };
+        poll = polls()[m.id] = { targetId: m.id, tag: m.user.username, channelId: ch.id, messageId: null, rankIdx: rankIdx(m), votes: {}, last: null };
         const sent = await ch.send(await buildPayload(poll, guild));
-        poll.messageId = sent.id; db.save(); res.created++;
-      } else { await refreshMessage(client, poll); res.refreshed++; }
+        poll.messageId = sent.id; db.save();
+        await ensureReactions(sent);
+        res.created++;
+      } else {
+        await refreshMessage(client, poll);
+        await reconcile(client, poll);
+        await refreshMessage(client, poll);
+        res.refreshed++;
+      }
     } catch (err) {
       console.error(`Poll voor ${m.user.username} mislukt:`, err.message); res.failed++;
       if (poll && !poll.messageId) delete polls()[m.id];
     }
-    if (progress && ++n % 5 === 0) progress(n, want.length).catch?.(() => {});
+    if (progress && ++n % 5 === 0) progress(n, want.length)?.catch?.(() => {});
   }
   if (!onlyId) {
     for (const poll of Object.values(polls())) {
@@ -210,14 +242,15 @@ async function run(client, guild, poll, kind, i, t) {
   if (cur !== poll.rankIdx) return { ok: false, text: 'De rang van dit lid is veranderd. De stemmen zijn gereset, stem opnieuw.' };
   const p = plan(m, kind);
   if (!p.ok) return { ok: false, text: 'Deze actie is niet (meer) mogelijk.' };
+  const n = t.by[kind].length;
   const reden = 'Kader-stemming (unaniem)';
-  const stemming = `**Stemming:** unaniem kader (${t.ja.length}/${t.total})`;
+  const stemming = `**Stemming:** unaniem kader (${n}/${t.total})`;
   const door = `Kader-stemming, doorgevoerd door <@${i.user.id}>`;
 
-  if (kind === 'ontslag' || p.dismiss) {
+  if (p.dismiss) { // demotie op de laagste rang = uit de gang
     const res = await autoDismiss(client, guild, m, cur, { reden, door, discordKick: false, fallbackChannel: null });
     if (!res.ok) return { ok: false, text: res.text };
-    logAction(client, i, '📤 Ontslagen (kader-stemming)', `${m} ontslagen na unaniem kader-akkoord (${t.ja.length}/${t.total}).`);
+    logAction(client, i, '📤 Ontslagen (kader-stemming)', `${m} ontslagen na unaniem kader-akkoord (${n}/${t.total}): demotie op de laagste rang.`);
     return { ok: true, dismissed: true, text: `ontslag van ${m.user.username}`, short: `📤 ${m} is uit de gang gezet.` };
   }
 
@@ -241,58 +274,47 @@ async function run(client, guild, poll, kind, i, t) {
     if (lc) await (lc.add ? m.roles.add(lc.role, why) : m.roles.remove(lc.role, why));
   } catch (err) { return { ok: false, text: `Rollen aanpassen mislukt: ${err.message}` }; }
 
+  const oldName = ranks[cur]?.name || 'geen rang';
   const leadText = lc ? `\n**Leiding-rol:** ${lc.add ? '➕' : '➖'} ${lc.role}` : '';
   const e = up
-    ? embed('📈 Promotie', `${m} is gepromoveerd!\n\n**${ranks[cur]?.name || 'geen rang'}** ➜ ${newRole}${leadText}\n**Door:** ${door}\n${stemming}\n**Reden:** ${reden}`, config.logColor)
-    : embed('📉 Degradatie', `${m} is gedegradeerd.\n\n**${ranks[cur]?.name || 'geen rang'}** ➜ ${newRole}${leadText}\n**Door:** ${door}\n${stemming}\n**Reden:** ${reden}`, config.darkColor);
+    ? embed('📈 Promotie', `${m} is gepromoveerd!\n\n**${oldName}** ➜ ${newRole}${leadText}\n**Door:** ${door}\n${stemming}\n**Reden:** ${reden}`, config.logColor)
+    : embed('📉 Degradatie', `${m} is gedegradeerd.\n\n**${oldName}** ➜ ${newRole}${leadText}\n**Door:** ${door}\n${stemming}\n**Reden:** ${reden}`, config.darkColor);
   await dm(m.user, e);
   await post(client, up || !config.channels.demoties ? ['promoties'] : ['demoties'], { content: `${m}`, embeds: [e] });
-  logAction(client, i, up ? '📈 Promotie (kader-stemming)' : '📉 Degradatie (kader-stemming)', `${m} ${up ? 'gepromoveerd' : 'gedegradeerd'} van **${ranks[cur]?.name || 'geen rang'}** naar **${ranks[idx].name}** na unaniem kader-akkoord (${t.ja.length}/${t.total}).`);
+  logAction(client, i, up ? '📈 Promotie (kader-stemming)' : '📉 Degradatie (kader-stemming)', `${m} ${up ? 'gepromoveerd' : 'gedegradeerd'} van **${oldName}** naar **${ranks[idx].name}** na unaniem kader-akkoord (${n}/${t.total}).`);
   scheduleLedenlijst(client, guild);
-  return { ok: true, text: `${KINDS[kind].label.toLowerCase()}: ${ranks[cur]?.name || 'geen rang'} ➜ ${ranks[idx].name}`, short: `${up ? '📈' : '📉'} ${m}: **${ranks[cur]?.name || 'geen rang'}** ➜ **${ranks[idx].name}**` };
+  return { ok: true, text: `${KINDS[kind].long.toLowerCase()}: ${oldName} ➜ ${ranks[idx].name}`, short: `${up ? '📈' : '📉'} ${m}: **${oldName}** ➜ **${ranks[idx].name}**` };
 }
 
-// ---------- knoppen ----------
+// ---------- knop: Doorvoeren ----------
 const busy = new Set();
 const reply = (i, content) => ((i.deferred || i.replied) ? i.editReply({ content }) : i.reply({ content, flags: E }));
 
 async function onButton(i, client) {
   const [, action, targetId, kind] = i.customId.split(':');
   const poll = polls()[targetId];
-  if (!poll || !KINDS[kind]) return reply(i, '⛔ Deze stemming bestaat niet meer. Gebruik `/poll` om de embeds te vernieuwen.');
-  if (!isKader(i.member)) return reply(i, '⛔ Alleen leden van het **kader** kunnen hier stemmen en doorvoeren.');
-  const live = i.guild.members.cache.get(targetId);
-  touch(poll, live);
-
-  if (action === 'ja' || action === 'nee') {
-    if (i.user.id === targetId) return reply(i, '⛔ Je kunt niet stemmen over jezelf.');
-    const v = (poll.votes[kind] ||= {});
-    if (v[i.user.id] === action) delete v[i.user.id]; else v[i.user.id] = action; // zelfde knop nog een keer = stem intrekken
+  if (action !== 'go' || !poll || !KINDS[kind]) return reply(i, '⛔ Deze knop werkt niet meer. Gebruik `/poll` om de embeds te vernieuwen (stemmen doe je met de reacties).');
+  if (!isKader(i.member)) return reply(i, '⛔ Alleen leden van het **kader** kunnen doorvoeren.');
+  if (i.user.id === targetId) return reply(i, '⛔ Je kunt jezelf niet doorvoeren.');
+  if (busy.has(targetId)) return reply(i, '⏳ Er wordt al iets doorgevoerd voor dit lid.');
+  busy.add(targetId);
+  try {
+    await i.deferReply({ flags: E });
+    const live = i.guild.members.cache.get(targetId);
+    if (touch(poll, live)) { await i.editReply({ content: '⛔ De rang van dit lid is veranderd, de stemmen zijn gereset.' }); return refreshMessage(client, poll, { clear: true }); }
+    const t = tally(poll.votes || {}, await electorate(i.guild, targetId));
+    if (t.unanimousKind !== kind) { await i.editReply({ content: '⛔ Het kader is het niet (meer) unaniem eens.' }); return refreshMessage(client, poll); }
+    const res = await run(client, i.guild, poll, kind, i, t);
+    if (!res.ok) return i.editReply({ content: `⛔ Doorvoeren mislukt: ${res.text}` });
+    poll.votes = {};
+    poll.last = { text: res.text, by: i.user.id, at: Date.now() };
+    const after = await i.guild.members.fetch(targetId).catch(() => null);
+    poll.rankIdx = after ? rankIdx(after) : poll.rankIdx;
     db.save();
-    await i.deferUpdate();
-    return i.editReply(await buildPayload(poll, i.guild));
-  }
-
-  if (action === 'go') {
-    if (i.user.id === targetId) return reply(i, '⛔ Je kunt jezelf niet doorvoeren.');
-    if (busy.has(targetId)) return reply(i, '⏳ Er wordt al iets doorgevoerd voor dit lid.');
-    busy.add(targetId);
-    try {
-      await i.deferReply({ flags: E });
-      const t = tally(poll.votes[kind] || {}, await electorate(i.guild, targetId));
-      if (!t.unanimous) { await i.editReply({ content: '⛔ Nog niet iedereen van het kader heeft **JA** gestemd.' }); return refreshMessage(client, poll); }
-      const res = await run(client, i.guild, poll, kind, i, t);
-      if (!res.ok) return i.editReply({ content: `⛔ Doorvoeren mislukt: ${res.text}` });
-      poll.votes = { promo: {}, demote: {}, ontslag: {} };
-      poll.last = { text: res.text, by: i.user.id, at: Date.now() };
-      const after = await i.guild.members.fetch(targetId).catch(() => null);
-      poll.rankIdx = after ? rankIdx(after) : poll.rankIdx;
-      db.save();
-      if (res.dismissed) await removePoll(client, poll); // geen ganglid meer: embed opruimen
-      else await refreshMessage(client, poll);
-      return i.editReply({ content: `✅ Doorgevoerd. ${res.short}` });
-    } finally { busy.delete(targetId); }
-  }
+    if (res.dismissed) await removePoll(client, poll); // geen ganglid meer: embed opruimen
+    else await refreshMessage(client, poll, { clear: true });
+    return i.editReply({ content: `✅ Doorgevoerd. ${res.short}` });
+  } finally { busy.delete(targetId); }
 }
 
 // ---------- events ----------
@@ -303,33 +325,65 @@ const on = (client, ev, fn) => { client.on(ev, fn); listeners.push([ev, fn]); };
 function init(client) {
   const byMessage = (mid) => Object.values(polls()).find((p) => p.messageId === mid);
   const checkAll = async () => { for (const p of Object.values(polls())) await ensureMessage(client, p).catch(() => {}); };
+  const later = new Map();
+  const debounce = (key, fn, ms) => { clearTimeout(later.get(key)); later.set(key, setTimeout(fn, ms)); };
 
   // Embed verwijderd (ook via /purge of bulk delete)? Terugzetten.
   on(client, Events.MessageDelete, (msg) => { const p = byMessage(msg.id); if (p) setTimeout(() => ensureMessage(client, p), 1500); });
   on(client, Events.MessageBulkDelete, (msgs) => { for (const mid of msgs.keys()) { const p = byMessage(mid); if (p) setTimeout(() => ensureMessage(client, p), 1500); } });
 
+  // Stemmen via reacties
+  const onReaction = async (reaction, user, added) => {
+    try {
+      if (user.bot) return;
+      if (reaction.partial) reaction = await reaction.fetch().catch(() => null);
+      if (!reaction) return;
+      const msg = reaction.message.partial ? await reaction.message.fetch().catch(() => null) : reaction.message;
+      const poll = msg && byMessage(msg.id);
+      if (!poll) return;
+      const kind = KIND_BY_EMOJI[reaction.emoji.name];
+      if (!kind) { if (added) reaction.users.remove(user.id).catch(() => {}); return; } // andere emoji: weghalen
+      if (added) {
+        const guild = client.guilds.cache.get(config.guildId);
+        const member = guild && (guild.members.cache.get(user.id) || await guild.members.fetch(user.id).catch(() => null));
+        if (!isKader(member) || user.id === poll.targetId) { reaction.users.remove(user.id).catch(() => {}); return; } // alleen kader, en niet over jezelf
+        poll.votes ||= {};
+        poll.votes[user.id] = kind;
+        db.save();
+        for (const k of KIND_KEYS) if (k !== kind) msg.reactions.cache.get(KINDS[k].emoji)?.users.remove(user.id).catch(() => {}); // 1 stem: andere reacties weg
+      } else {
+        if (poll.votes?.[user.id] !== kind) return;
+        delete poll.votes[user.id]; db.save();
+      }
+      debounce(`v${poll.targetId}`, () => refreshMessage(client, poll), 800);
+    } catch (err) { console.error('Poll-reactie verwerken mislukt:', err.message); }
+  };
+  on(client, Events.MessageReactionAdd, (r, u) => onReaction(r, u, true));
+  on(client, Events.MessageReactionRemove, (r, u) => onReaction(r, u, false));
+
   // Rang/rollen van een lid veranderd: embed bijwerken (of opruimen als diegene geen ganglid meer is)
-  const timersByMember = new Map();
-  const later = (id, fn, ms = 2500) => { clearTimeout(timersByMember.get(id)); timersByMember.set(id, setTimeout(fn, ms)); };
   on(client, Events.GuildMemberUpdate, (a, b) => {
     if (b.guild.id !== config.guildId) return;
     const poll = polls()[b.id];
-    if (poll) later(b.id, () => (eligible(b) ? refreshMessage(client, poll) : removePoll(client, poll)));
+    if (poll) debounce(`m${b.id}`, () => (eligible(b) ? refreshMessage(client, poll) : removePoll(client, poll)), 2500);
+    // Kader-rol erbij/eraf: stemgerechtigden veranderen, dus alle embeds opnieuw tonen
+    if (!a.partial && kaderRoleIds().some((r) => a.roles.cache.has(r) !== b.roles.cache.has(r))) {
+      debounce('kader', async () => { for (const p of Object.values(polls())) await refreshMessage(client, p); }, 3000);
+    }
   });
   on(client, Events.GuildMemberRemove, (m) => {
     if (m.guild.id !== config.guildId) return;
     const poll = polls()[m.id];
     if (poll) removePoll(client, poll);
-    else if (isKader(m)) later('kader', () => Object.values(polls()).forEach((p) => refreshMessage(client, p)), 3000);
-  });
-  // Kader-rol erbij/eraf: stemgerechtigden veranderen, dus alle embeds opnieuw tonen
-  on(client, Events.GuildMemberUpdate, (a, b) => {
-    if (b.guild.id !== config.guildId || a.partial) return;
-    if (kaderRoleIds().some((r) => a.roles.cache.has(r) !== b.roles.cache.has(r))) later('kader', () => Object.values(polls()).forEach((p) => refreshMessage(client, p)), 3000);
+    else if (isKader(m)) debounce('kader', async () => { for (const p of Object.values(polls())) await refreshMessage(client, p); }, 3000);
   });
 
   client.once(Events.ClientReady, () => {
-    timers.push(setTimeout(checkAll, 10000));
+    // Na een herstart: stemmen opnieuw uit de reacties lezen (voor reacties terwijl de bot uit stond)
+    timers.push(setTimeout(async () => {
+      await checkAll();
+      for (const p of Object.values(polls())) { await reconcile(client, p).catch(() => {}); await refreshMessage(client, p).catch(() => {}); }
+    }, 10000));
     timers.push(setInterval(checkAll, 5 * 60 * 1000));
   });
 }

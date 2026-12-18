@@ -8,7 +8,7 @@ const components = [];
 
 commands.push({
   level: 'lead', // alleen het kader (en de beheerders)
-  data: new SlashCommandBuilder().setName('poll').setDescription('Plaats in lead-polls een stem-embed voor elk ganglid (kader stemt over promo/demote/ontslag)')
+  data: new SlashCommandBuilder().setName('poll').setDescription('Plaats in lead-polls een klein stem-embedje voor elk ganglid (kader stemt met reacties)')
     .addUserOption((o) => o.setName('lid').setDescription('Alleen voor dit lid (leeg = alle gangleden)')),
   async execute(i, client) {
     await i.deferReply({ flags: E });

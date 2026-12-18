@@ -144,7 +144,7 @@ module.exports = {
     welkom: '1582120194241986703',     // welkom: welkom-embed bij elke nieuwe member
     leave: '1582120241042030672',      // leave: melding als iemand de server verlaat
     leadChat: '1582124357319262299',   // lead-chat: 1 vast paneel dat waarschuwt als we boven het maximum aantal gangleden (/editmax) zitten
-    leadPolls: '1582124606070984724',  // lead-polls: /poll plaatst hier per ganglid een stem-embed voor het kader
+    leadPolls: '1582124606070984724',  // lead-polls: /poll plaatst hier per ganglid een klein stem-embedje voor het kader
     changelog: '',                     // bot-updates: hier komen de changelogs (leeg = changelogs staan uit)
   },
 
@@ -179,7 +179,7 @@ module.exports = {
     },
   },
 
-  // Kader-stemming (/poll): voor elk ganglid een embed in lead-polls waarin het kader stemt over promotie, demotie of ontslag
+  // Kader-stemming (/poll): voor elk ganglid een klein embedje in lead-polls waaronder het kader stemt met reacties (✅ promo, ❌ demo, ➖ neutraal)
   // excludedRoleIds = leden met deze rangen krijgen GEEN poll-embed (El Jefe, Subjefe, Consigliere, Caporegime Jefe)
   leadPoll: {
     excludedRoleIds: [
