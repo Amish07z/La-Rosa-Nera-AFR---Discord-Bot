@@ -29,6 +29,20 @@ commands.push({
   },
 });
 
+commands.push({
+  level: 'lead',
+  data: new SlashCommandBuilder().setName('overzicht').setDescription('Plaats een compact overzicht van alle kader-stemmen per lid (voor de promo-ronde)'),
+  async execute(i, client) {
+    await i.deferReply({ flags: E });
+    try {
+      const r = await leadpoll.postOverview(client, i.guild, i.channel);
+      return i.editReply({ content: `✅ Overzicht geplaatst in <#${r.channelId}> (${r.count} leden).` });
+    } catch (err) {
+      return i.editReply({ content: `⛔ ${err.message}` });
+    }
+  },
+});
+
 components.push({
   match: (id) => id.startsWith(`${leadpoll.PREFIX}:`),
   execute: (i, client) => leadpoll.onButton(i, client),

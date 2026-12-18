@@ -131,7 +131,8 @@
       "**/poll:** plaatst in lead-polls een klein embedje per ganglid (behalve El Jefe, Subjefe, Consigliere en Caporegime Jefe)",
       "**Stemmen:** het kader kiest een reactie: ✅ promo, ❌ demo of ➖ neutraal",
       "**Doorvoeren:** als het hele kader het eens is over promo of demo verschijnt een knop Doorvoeren",
-      "**Vaste embeds:** ze blijven staan en komen terug als ze worden verwijderd"
+      "**/overzicht:** plaatst een compact schema met wie wat heeft gestemd per lid, en wie nog moet stemmen",
+         "**Vaste embeds:** ze blijven staan en komen terug als ze worden verwijderd"
     ],
     "notes": [
       "Bestanden: leadpoll.js, commands/poll.js, gangactions.js (autoDismiss: door/discordKick), config.js (channels.leadPolls, leadPoll.excludedRoleIds), index.js, panels.js"

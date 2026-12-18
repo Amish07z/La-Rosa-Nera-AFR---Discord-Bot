@@ -402,6 +402,7 @@ const OVERZICHT = [
     ['/demote <stappen> <user> <reden>', 'Demoveer een lid'],
     ['/aangenomen <user> <rang> <reden>', 'Neem een nieuw lid aan'],
     ['/ontslagen <user> <reden>', 'Ontsla een lid'],
+    ['/overzicht', 'Plaats een compact overzicht van alle kader-stemmen per lid (voor de promo-ronde)'],
     ['/poll [lid]', 'Plaats in lead-polls een klein embedje per ganglid; het kader stemt met ✅ promo, ❌ demo of ➖ neutraal'],
     ['/warn <nummer> <user> <reden>', 'Geef een waarschuwing'],
     ['/removewarn <speler> <nummer> <reden>', 'Trek een waarschuwing in (kies uit de lijst)'],

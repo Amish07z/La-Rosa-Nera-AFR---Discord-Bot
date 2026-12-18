@@ -10,7 +10,7 @@
 const { Events, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const config = require('./config');
 const db = require('./db');
-const { embed, E, dm, canManageRole, sendToChannel, logAction } = require('./utils');
+const { embed, E, dm, canManageRole, sendToChannel, logAction, stripPrefix } = require('./utils');
 const { scheduleLedenlijst } = require('./panels');
 const { autoDismiss } = require('./gangactions');
 
@@ -317,6 +317,55 @@ async function onButton(i, client) {
   } finally { busy.delete(targetId); }
 }
 
+// ---------- /overzicht: compact schema van alle stemmen ----------
+const shortName = (guild, uid) => (stripPrefix(guild.members.cache.get(uid)?.displayName || uid).trim().split(/\s+/)[0] || uid).slice(0, 14);
+async function buildOverview(client, guild) {
+  const list = Object.values(polls()).map((p) => ({ p, m: guild.members.cache.get(p.targetId) })).filter((x) => x.m)
+    .sort((a, b) => (rankIdx(b.m) - rankIdx(a.m)) || shortName(guild, a.p.targetId).localeCompare(shortName(guild, b.p.targetId)));
+  const missing = new Map(); // kaderlid -> aantal leden waar nog niet over gestemd is
+  const klaar = [], lines = [];
+  for (const { p, m } of list) {
+    const voters = await electorate(guild, p.targetId);
+    const t = tally(p.votes || {}, voters);
+    const name = `${ranks[rankIdx(m)]?.emoji || '▫️'} **${shortName(guild, p.targetId)}**`;
+    const names = (ids) => ids.map((u) => shortName(guild, u)).join(', ');
+    const parts = [];
+    for (const k of KIND_KEYS) if (t.by[k].length) parts.push(`${KINDS[k].emoji} ${names(t.by[k])}`);
+    if (t.open.length) parts.push(`⏳ ${t.open.length}`);
+    for (const u of t.open) missing.set(u, (missing.get(u) || 0) + 1);
+    lines.push(`${name} — ${parts.join(' · ') || '⏳ —'}`);
+    if (t.unanimousKind && t.unanimousKind !== 'neutral') klaar.push(`${KINDS[t.unanimousKind].emoji} ${name} ${plan(m, t.unanimousKind).text}`);
+  }
+  const legenda = `${KIND_KEYS.map((k) => `${KINDS[k].emoji} ${KINDS[k].long.toLowerCase()}`).join('  ')}  ⏳ nog niet gestemd (aantal)`;
+  const head = [`**${list.length}** leden • ${legenda}`, '', `**🟢 Klaar om door te voeren**\n${klaar.length ? klaar.join('\n') : '— niemand (nog)'}`];
+  const miss = [...missing.entries()].sort((a, b) => b[1] - a[1]).map(([u, n]) => `${shortName(guild, u)} **${n}**`);
+  head.push('', `**⏳ Nog te stemmen per kaderlid**\n${miss.length ? miss.join(' · ') : 'Iedereen is klaar 🎉'}`);
+
+  const embeds = [embed('🗳️ Kader-stemmingen • overzicht', head.join('\n'), config.logColor)];
+  // De regels per lid verdelen over embeds van max ~3800 tekens
+  let chunk = '', idx = 0;
+  const flush = () => { if (chunk) { embeds.push(embed(idx++ === 0 ? '📋 Stemmen per lid' : null, chunk.trim(), config.color).setFooter(null).setTimestamp(null)); chunk = ''; } };
+  for (const l of lines) { if ((chunk + l).length > 3800) flush(); chunk += l + '\n'; }
+  flush();
+  return embeds;
+}
+// Plaatst het overzicht in lead-polls (of in `fallback`). Het vorige overzicht wordt eerst opgeruimd, zodat het kanaal niet volloopt.
+async function postOverview(client, guild, fallback) {
+  const ch = (await pollChannel(client)) || (fallback?.isTextBased?.() ? fallback : null);
+  if (!ch) throw new Error('Ik kan het lead-polls kanaal niet vinden (check `channels.leadPolls` in config.js).');
+  if (!Object.keys(polls()).length) throw new Error('Er zijn nog geen poll-embeds. Typ eerst `/poll`.');
+  const old = db.data.pollOverview;
+  if (old?.channelId) {
+    const oc = await client.channels.fetch(old.channelId).catch(() => null);
+    for (const mid of old.messageIds || []) await oc?.messages.delete(mid).catch(() => {});
+  }
+  const embeds = await buildOverview(client, guild);
+  const ids = [];
+  for (let n = 0; n < embeds.length; n += 10) { const msg = await ch.send({ embeds: embeds.slice(n, n + 10) }); ids.push(msg.id); }
+  db.data.pollOverview = { channelId: ch.id, messageIds: ids }; db.save();
+  return { channelId: ch.id, messageId: ids[0], count: Object.keys(polls()).length };
+}
+
 // ---------- events ----------
 let listeners = [];
 let timers = [];
@@ -392,4 +441,4 @@ function destroy(client) {
   listeners = []; timers.forEach((t) => { clearTimeout(t); clearInterval(t); }); timers = [];
 }
 
-module.exports = { init, destroy, sync, onButton, eligible, PREFIX, KINDS, plan, tally };
+module.exports = { init, destroy, sync, postOverview, buildOverview, onButton, eligible, PREFIX, KINDS, plan, tally };
