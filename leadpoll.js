@@ -35,11 +35,8 @@ const cid = (action, targetId, kind) => `${PREFIX}:${action}:${targetId}:${kind}
 
 // Wie krijgt een embed? Elk ganglid (rang of gangrol), geen bots, niet de uitgesloten rangen.
 const eligible = (m) => !m.user.bot && (rankIdx(m) !== -1 || m.roles.cache.has(config.gangRoleId)) && !excludedRoleIds().some((r) => m.roles.cache.has(r));
-// Hoogste rang waar je via een stemming naartoe kunt promoveren: onder de uitgesloten rangen
-const maxPromoIdx = (() => {
-  const ex = ranks.map((r, n) => (excludedRoleIds().includes(r.id) ? n : -1)).filter((n) => n !== -1);
-  return ex.length ? Math.min(...ex) - 1 : ranks.length - 1;
-})();
+// Promotie mag naar elke rang erboven (dus ook Caporegime ➜ Consigliere): wie de uitgesloten rangen heeft krijgt zelf geen embed
+const maxPromoIdx = ranks.length - 1;
 
 // ---------- wie mag stemmen? ----------
 // Iedereen met een kader-rol (geen bots), behalve het lid waar de stemming over gaat.
@@ -64,7 +61,7 @@ function plan(member, kind) {
   if (kind === 'ontslag') return { ok: true, to: null, text: '➜ **Uit La Rosa Nera**' };
   if (cur === -1) return { ok: false, text: '*n.v.t. (geen rang)*' };
   if (kind === 'promo') {
-    if (cur + 1 > maxPromoIdx) return { ok: false, text: '*n.v.t. (hoogste rang via stemming)*' };
+    if (cur + 1 > maxPromoIdx) return { ok: false, text: '*n.v.t. (hoogste rang)*' };
     return { ok: true, to: cur + 1, text: `➜ ${rankText(cur + 1)}` };
   }
   if (cur - 1 < 0) return { ok: false, text: '*n.v.t. (laagste rang, kies ontslag)*' };

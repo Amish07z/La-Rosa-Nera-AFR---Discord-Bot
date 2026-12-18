@@ -118,7 +118,7 @@ Alleen voor de server-eigenaar en `config.antinukeAdminIds` (`level` in `command
 
 ### Kader-stemming: `/poll`
 Alleen voor het kader (`kaderRoleIds` + `leadRoleId`). `/poll` plaatst in `channels.leadPolls` (lead-polls) voor **elk ganglid** een eigen embed, behalve de rangen in `config.leadPoll.excludedRoleIds` (El Jefe, Subjefe, Consigliere, Caporegime Jefe). `/poll lid:@iemand` doet alleen dat ene lid (handig na een aanname). Opnieuw `/poll` typen werkt alles bij: ontbrekende embeds komen erbij, embeds van wie geen ganglid meer is worden opgeruimd.
-- **3 opties per lid:** 📈 Promotie (1 rang omhoog), 📉 Demotie (1 rang omlaag) en 📤 Ontslag, elk met Ja / Nee en een eigen Doorvoeren-knop. Promotie kan niet naar een uitgesloten rang (Caporegime kan dus niet via een stem naar Consigliere); demotie kan niet onder Recluta (kies dan ontslag).
+- **3 opties per lid:** 📈 Promotie (1 rang omhoog), 📉 Demotie (1 rang omlaag) en 📤 Ontslag, elk met Ja / Nee en een eigen Doorvoeren-knop. Promotie kan voor elke rang met een embed (dus ook Caporegime ➜ Consigliere); demotie kan niet onder Recluta (kies dan ontslag).
 - **Stemmen:** knoppen Ja / Nee (zelfde knop nog een keer = stem intrekken). Het lid zelf en bots tellen niet mee. De embed toont live wie ja, nee of nog niet stemde.
 - **Doorvoeren:** pas actief als **alle** kaderleden Ja hebben gestemd (1 nee = geblokkeerd). Een kaderlid klikt dan op Doorvoeren; de bot past rang en leiding-rol aan, stuurt DM + aankondiging (promoties/demoties/ontslagen-kanaal) en werkt de ledenlijst bij. Daarna worden de stemmen van dat lid gereset.
 - **Rang veranderd** (ook handmatig met /promo of /demote)? Dan worden de stemmen van dat lid automatisch gereset en de embed bijgewerkt.
