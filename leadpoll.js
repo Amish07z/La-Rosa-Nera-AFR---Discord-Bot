@@ -158,12 +158,14 @@ async function refreshMessage(client, poll, { clear = false } = {}) {
   if (clear) { await msg.reactions.removeAll().catch(() => {}); poll.votes = {}; db.save(); }
   await msg.edit(await buildPayload(poll, guild)).catch(() => {});
   await ensureReactions(msg);
+  scheduleOverview(client); // stem/rang veranderd: overzicht meebewegen
 }
 async function removePoll(client, poll) {
   delete polls()[poll.targetId]; db.save(); // eerst uit de opslag, zodat het terugplaatsen niet ingrijpt
   const ch = await client.channels.fetch(poll.channelId).catch(() => null);
   const msg = ch ? await ch.messages.fetch({ message: poll.messageId }).catch(() => null) : null;
   await msg?.delete().catch(() => {});
+  scheduleOverview(client);
 }
 
 // Leest de reacties onder het bericht en zet de stemmen daarnaar (voor als de bot uit stond, of na /poll).
@@ -225,6 +227,7 @@ async function sync(client, guild, { onlyId = null, progress = null } = {}) {
       if (!m || !eligible(m)) { await removePoll(client, poll); res.removed++; }
     }
   }
+  scheduleOverview(client);
   return res;
 }
 
@@ -349,11 +352,8 @@ async function buildOverview(client, guild) {
   flush();
   return embeds;
 }
-// Plaatst het overzicht in lead-polls (of in `fallback`). Het vorige overzicht wordt eerst opgeruimd, zodat het kanaal niet volloopt.
-async function postOverview(client, guild, fallback) {
-  const ch = (await pollChannel(client)) || (fallback?.isTextBased?.() ? fallback : null);
-  if (!ch) throw new Error('Ik kan het lead-polls kanaal niet vinden (check `channels.leadPolls` in config.js).');
-  if (!Object.keys(polls()).length) throw new Error('Er zijn nog geen poll-embeds. Typ eerst `/poll`.');
+// Verwijdert het oude overzicht (indien aanwezig) en plaatst een nieuw in `ch`.
+async function replaceOverview(client, guild, ch) {
   const old = db.data.pollOverview;
   if (old?.channelId) {
     const oc = await client.channels.fetch(old.channelId).catch(() => null);
@@ -363,7 +363,54 @@ async function postOverview(client, guild, fallback) {
   const ids = [];
   for (let n = 0; n < embeds.length; n += 10) { const msg = await ch.send({ embeds: embeds.slice(n, n + 10) }); ids.push(msg.id); }
   db.data.pollOverview = { channelId: ch.id, messageIds: ids }; db.save();
+  return ids;
+}
+// Plaatst het overzicht in lead-polls (of in `fallback`). Het vorige overzicht wordt eerst opgeruimd, zodat het kanaal niet volloopt.
+// Daarna houdt de bot dit overzicht zelf up-to-date (zie refreshOverview).
+async function postOverview(client, guild, fallback) {
+  const ch = (await pollChannel(client)) || (fallback?.isTextBased?.() ? fallback : null);
+  if (!ch) throw new Error('Ik kan het lead-polls kanaal niet vinden (check `channels.leadPolls` in config.js).');
+  if (!Object.keys(polls()).length) throw new Error('Er zijn nog geen poll-embeds. Typ eerst `/poll`.');
+  const ids = await replaceOverview(client, guild, ch);
   return { channelId: ch.id, messageId: ids[0], count: Object.keys(polls()).length };
+}
+
+// ---------- overzicht live bijwerken ----------
+// Bewerkt de bestaande overzicht-berichten (geen nieuwe berichten, dus geen ping/spam). Verandert het aantal berichten
+// (bv. meer leden) of is een bericht verwijderd, dan wordt het overzicht opnieuw geplaatst in hetzelfde kanaal.
+let overviewBusy = false, overviewAgain = false, overviewTimer = null;
+async function refreshOverview(client) {
+  if (!db.data.pollOverview?.channelId) return; // er is nog nooit een /overzicht geplaatst
+  if (overviewBusy) { overviewAgain = true; return; }
+  overviewBusy = true;
+  try {
+    do {
+      overviewAgain = false;
+      const guild = client.guilds.cache.get(config.guildId);
+      const cur = db.data.pollOverview;
+      if (!guild || !cur?.channelId) return;
+      const ch = await client.channels.fetch(cur.channelId).catch(() => null);
+      if (!ch?.isTextBased?.()) return;
+      if (!Object.keys(polls()).length) continue;
+      const embeds = await buildOverview(client, guild);
+      const groups = [];
+      for (let n = 0; n < embeds.length; n += 10) groups.push(embeds.slice(n, n + 10));
+      let ok = groups.length === (cur.messageIds || []).length;
+      for (let n = 0; ok && n < groups.length; n++) {
+        const msg = await ch.messages.edit(cur.messageIds[n], { embeds: groups[n] }).catch(() => null);
+        if (!msg) ok = false;
+      }
+      if (!ok) await replaceOverview(client, guild, ch);
+    } while (overviewAgain);
+  } catch (err) {
+    console.error('Overzicht bijwerken mislukt:', err.message);
+  } finally { overviewBusy = false; }
+}
+// Gebundeld: veel stemmen kort na elkaar = 1 update
+function scheduleOverview(client, ms = 1500) {
+  if (!db.data.pollOverview?.channelId) return;
+  clearTimeout(overviewTimer);
+  overviewTimer = setTimeout(() => refreshOverview(client), ms);
 }
 
 // ---------- events ----------
@@ -438,7 +485,7 @@ function init(client) {
 }
 function destroy(client) {
   for (const [ev, fn] of listeners) client.removeListener(ev, fn);
-  listeners = []; timers.forEach((t) => { clearTimeout(t); clearInterval(t); }); timers = [];
+  clearTimeout(overviewTimer); listeners = []; timers.forEach((t) => { clearTimeout(t); clearInterval(t); }); timers = [];
 }
 
-module.exports = { init, destroy, sync, postOverview, buildOverview, onButton, eligible, PREFIX, KINDS, plan, tally };
+module.exports = { init, destroy, sync, postOverview, refreshOverview, buildOverview, onButton, eligible, PREFIX, KINDS, plan, tally };
