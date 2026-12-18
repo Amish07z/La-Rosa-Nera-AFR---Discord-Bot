@@ -319,6 +319,25 @@ async function updateStatusPanel(client, guild, fallback = null) {
   return upsertPanel(client, 'status', { want, fallback, adopt: (m) => m.embeds.some((e) => /Sollicitatie Status/i.test(e.title || '')) }, { embeds: [await buildStatus(guild)] });
 }
 
+// ================= MAXIMUM AANTAL LEDEN (lead-chat) =================
+// 1 vast embed in lead-chat dat zichzelf bijwerkt. Aannemen wordt NOOIT geblokkeerd: zitten we boven het maximum (/editmax), dan staat hier de waarschuwing.
+function buildMaxPanel(count, max) {
+  const TITLE = 'Maximum aantal leden';
+  if (!(max > 0)) return embed(`👥 ${TITLE}`, `**Gangleden:** ${count}\n\nEr is geen maximum ingesteld. Stel er een in met \`/editmax\`.`, config.logColor);
+  if (count > max) {
+    return embed(`🚨 ${TITLE} overschreden`,
+      `**Gangleden:** ${count} / ${max}\n**Boven het maximum:** ${count - max}\n\n⚠️ We zitten **boven het maximum aantal leden**. Aannemen via de bot blijft gewoon mogelijk, maar de gang is nu groter dan afgesproken.\n\n**Wat nu?**\n› Laat het aantal weer zakken tot ${max}, of\n› verhoog het maximum bewust met \`/editmax\`.`, config.color);
+  }
+  if (count === max) return embed(`🟠 ${TITLE} bereikt`, `**Gangleden:** ${count} / ${max}\n**Vrije plekken:** 0\n\nDe gang zit precies op het maximum. Nieuwe aannames zijn nog steeds mogelijk, maar brengen ons boven het maximum en geven dan hier een waarschuwing.`, config.logColor);
+  return embed(`✅ ${TITLE}`, `**Gangleden:** ${count} / ${max}\n**Vrije plekken:** ${max - count}\n\nWe zitten binnen het maximum aantal leden.`, config.logColor);
+}
+async function updateMaxPanel(client, guild) {
+  const want = await getChannel(client, config.channels.leadChat);
+  if (!want) return null;
+  const count = await gangCount(guild);
+  return upsertPanel(client, 'maxleden', { want, adopt: (m) => m.embeds.some((e) => /Maximum aantal leden/i.test(e.title || '')) }, { embeds: [buildMaxPanel(count, db.data.maxMembers)] });
+}
+
 // ================= WELKOM =================
 function buildWelkom(member) {
   const d = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Amsterdam' });
@@ -388,7 +407,7 @@ const OVERZICHT = [
     ['/blacklist <user> <reden> [duur]', 'Blacklist een gebruiker'],
     ['/unblacklist <speler>', 'Haal van de blacklist (kies uit de lijst)'],
     ['/portochange <frequentie>', 'Wijzig de gang porto'],
-    ['/editmax <aantal>', 'Wijzig max gangleden'],
+    ['/editmax <aantal>', 'Wijzig max gangleden (aannemen blijft altijd mogelijk, boven het max komt een waarschuwing in lead-chat)'],
   ]],
   ['🎫 Ticket Beheer', [
     ['/ticketpanel <kanaal>', 'Plaats het ticket paneel'],
@@ -501,6 +520,7 @@ function scheduleLedenlijst(client, guild, delay = 700) {
   ledenTimer = setTimeout(() => {
     if (db.data.panels.ledenlijst || config.channels.ledenlijst) refreshLedenlijst(client, guild).catch(() => {});
     if (db.data.panels.status) updateStatusPanel(client, guild).catch(() => {}); // status alleen bijwerken als hij al geplaatst is
+    if (config.channels.leadChat) updateMaxPanel(client, guild).catch(() => {}); // max-waarschuwing in lead-chat (plaatst zichzelf ook opnieuw als hij is verwijderd)
   }, delay);
 }
 // Rollen die de ledenlijst beinvloeden (gangrol + alle rangen)
@@ -510,5 +530,5 @@ module.exports = {
   upsertPanel, getChannel,
   buildPorto, updatePortoPanel, buildRegels, postRegels, buildOverzicht, postOverzicht,
   gangCount, buildLedenlijst, refreshLedenlijst, scheduleLedenlijst,
-  isLedenRole, buildGangregels, postGangregels, buildStatus, updateStatusPanel, buildBlacklist, updateBlacklistPanel, buildWarns, updateWarnPanel, buildWelkom, buildAfwezig, afwezigComponents, portoComponents, updateAfwezigPanel,
+  isLedenRole, buildGangregels, postGangregels, buildStatus, updateStatusPanel, buildMaxPanel, updateMaxPanel, buildBlacklist, updateBlacklistPanel, buildWarns, updateWarnPanel, buildWelkom, buildAfwezig, afwezigComponents, portoComponents, updateAfwezigPanel,
 };

@@ -143,6 +143,7 @@ module.exports = {
     status: '1582120862046228670',     // status: sollicitatie-status paneel
     welkom: '1582120194241986703',     // welkom: welkom-embed bij elke nieuwe member
     leave: '1582120241042030672',      // leave: melding als iemand de server verlaat
+    leadChat: '1582124357319262299',   // lead-chat: 1 vast paneel dat waarschuwt als we boven het maximum aantal gangleden (/editmax) zitten
     changelog: '',                     // bot-updates: hier komen de changelogs (leeg = changelogs staan uit)
   },
 
