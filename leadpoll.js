@@ -56,15 +56,16 @@ function tally(votes, voters) {
 }
 
 // ---------- plan: wat gebeurt er als dit wordt doorgevoerd? ----------
+// Elke knop is altijd bruikbaar voor wie een embed heeft:
+// - promotie zonder rang = start als Recluta; demotie op de laagste rang (of zonder rang) = ontslag (net als bij een automatische warn-demotie)
 function plan(member, kind) {
   const cur = rankIdx(member);
   if (kind === 'ontslag') return { ok: true, to: null, text: '➜ **Uit La Rosa Nera**' };
-  if (cur === -1) return { ok: false, text: '*n.v.t. (geen rang)*' };
   if (kind === 'promo') {
     if (cur + 1 > maxPromoIdx) return { ok: false, text: '*n.v.t. (hoogste rang)*' };
     return { ok: true, to: cur + 1, text: `➜ ${rankText(cur + 1)}` };
   }
-  if (cur - 1 < 0) return { ok: false, text: '*n.v.t. (laagste rang, kies ontslag)*' };
+  if (cur <= 0) return { ok: true, to: null, dismiss: true, text: '➜ **Uit La Rosa Nera** *(laagste rang)*' };
   return { ok: true, to: cur - 1, text: `➜ ${rankText(cur - 1)}` };
 }
 
@@ -213,18 +214,18 @@ async function run(client, guild, poll, kind, i, t) {
   const stemming = `**Stemming:** unaniem kader (${t.ja.length}/${t.total})`;
   const door = `Kader-stemming, doorgevoerd door <@${i.user.id}>`;
 
-  if (kind === 'ontslag') {
+  if (kind === 'ontslag' || p.dismiss) {
     const res = await autoDismiss(client, guild, m, cur, { reden, door, discordKick: false, fallbackChannel: null });
     if (!res.ok) return { ok: false, text: res.text };
     logAction(client, i, '📤 Ontslagen (kader-stemming)', `${m} ontslagen na unaniem kader-akkoord (${t.ja.length}/${t.total}).`);
-    return { ok: true, text: `ontslag van ${m.user.username}`, short: `📤 ${m} is uit de gang gezet.` };
+    return { ok: true, dismissed: true, text: `ontslag van ${m.user.username}`, short: `📤 ${m} is uit de gang gezet.` };
   }
 
   const up = kind === 'promo';
   const idx = p.to;
   const newRole = roleOf(guild, ranks[idx].id);
-  const oldRole = roleOf(guild, ranks[cur].id);
-  if (!newRole || !oldRole) return { ok: false, text: 'Een rang-rol uit config.js bestaat niet in deze server.' };
+  const oldRole = cur === -1 ? null : roleOf(guild, ranks[cur].id);
+  if (!newRole || (cur !== -1 && !oldRole)) return { ok: false, text: 'Een rang-rol uit config.js bestaat niet in deze server.' };
   const lead = roleOf(guild, config.leadRoleId);
   const wantLead = lead && leadFrom !== -1 ? idx >= leadFrom : null;
   const lc = lead && wantLead !== null && wantLead !== m.roles.cache.has(lead.id) ? { role: lead, add: wantLead } : null;
@@ -242,13 +243,13 @@ async function run(client, guild, poll, kind, i, t) {
 
   const leadText = lc ? `\n**Leiding-rol:** ${lc.add ? '➕' : '➖'} ${lc.role}` : '';
   const e = up
-    ? embed('📈 Promotie', `${m} is gepromoveerd!\n\n**${ranks[cur].name}** ➜ ${newRole}${leadText}\n**Door:** ${door}\n${stemming}\n**Reden:** ${reden}`, config.logColor)
-    : embed('📉 Degradatie', `${m} is gedegradeerd.\n\n**${ranks[cur].name}** ➜ ${newRole}${leadText}\n**Door:** ${door}\n${stemming}\n**Reden:** ${reden}`, config.darkColor);
+    ? embed('📈 Promotie', `${m} is gepromoveerd!\n\n**${ranks[cur]?.name || 'geen rang'}** ➜ ${newRole}${leadText}\n**Door:** ${door}\n${stemming}\n**Reden:** ${reden}`, config.logColor)
+    : embed('📉 Degradatie', `${m} is gedegradeerd.\n\n**${ranks[cur]?.name || 'geen rang'}** ➜ ${newRole}${leadText}\n**Door:** ${door}\n${stemming}\n**Reden:** ${reden}`, config.darkColor);
   await dm(m.user, e);
   await post(client, up || !config.channels.demoties ? ['promoties'] : ['demoties'], { content: `${m}`, embeds: [e] });
-  logAction(client, i, up ? '📈 Promotie (kader-stemming)' : '📉 Degradatie (kader-stemming)', `${m} ${up ? 'gepromoveerd' : 'gedegradeerd'} van **${ranks[cur].name}** naar **${ranks[idx].name}** na unaniem kader-akkoord (${t.ja.length}/${t.total}).`);
+  logAction(client, i, up ? '📈 Promotie (kader-stemming)' : '📉 Degradatie (kader-stemming)', `${m} ${up ? 'gepromoveerd' : 'gedegradeerd'} van **${ranks[cur]?.name || 'geen rang'}** naar **${ranks[idx].name}** na unaniem kader-akkoord (${t.ja.length}/${t.total}).`);
   scheduleLedenlijst(client, guild);
-  return { ok: true, text: `${KINDS[kind].label.toLowerCase()}: ${ranks[cur].name} ➜ ${ranks[idx].name}`, short: `${up ? '📈' : '📉'} ${m}: **${ranks[cur].name}** ➜ **${ranks[idx].name}**` };
+  return { ok: true, text: `${KINDS[kind].label.toLowerCase()}: ${ranks[cur]?.name || 'geen rang'} ➜ ${ranks[idx].name}`, short: `${up ? '📈' : '📉'} ${m}: **${ranks[cur]?.name || 'geen rang'}** ➜ **${ranks[idx].name}**` };
 }
 
 // ---------- knoppen ----------
@@ -287,7 +288,7 @@ async function onButton(i, client) {
       const after = await i.guild.members.fetch(targetId).catch(() => null);
       poll.rankIdx = after ? rankIdx(after) : poll.rankIdx;
       db.save();
-      if (kind === 'ontslag') await removePoll(client, poll); // geen ganglid meer: embed opruimen
+      if (res.dismissed) await removePoll(client, poll); // geen ganglid meer: embed opruimen
       else await refreshMessage(client, poll);
       return i.editReply({ content: `✅ Doorgevoerd. ${res.short}` });
     } finally { busy.delete(targetId); }
