@@ -92,7 +92,7 @@ module.exports = {
     { name: 'Recluta',       id: '1582129772660527155', emoji: '🥀' },
     { name: 'La Sangre',     id: '1582129712157822976', emoji: '🩸' },
     { name: 'El Sicario',    id: '1582129554171105420', emoji: '🔪' },
-    { name: 'La Mano Negra', id: '1582129612476125235', emoji: '🖤' },
+    { name: 'El Jefe Sicario', id: '1582129612476125235', emoji: '🖤' }, // LET OP: dit was 'La Mano Negra' (zelfde rol-ID, hernoemd?). Controleer of dit ID klopt voor El Jefe Sicario
     { name: 'Teniente',      id: '1582129403121631272', emoji: '⚔️' },
     { name: 'Caporegime',    id: '1582129181041361049', emoji: '🎖️' },
     { name: 'Consigliere',   id: '1582129158769872998', emoji: '🕯️' },

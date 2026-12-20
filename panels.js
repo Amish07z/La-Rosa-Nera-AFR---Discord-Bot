@@ -105,7 +105,7 @@ function buildRegels() {
     'Ga je ingame of ben je ingame? Ben je verplicht om La Rosa Nera ingame voice te joinen in de gang discord van La Rosa Nera.',
     'Ben je dood of word je geript werk je netjes mee en MAG je 7 sec tijd rekken. Na dat je bent geript call je het rustig in porto en hunten wij die flikkers die jou hebben geript.',
     'Verbreek jij een onderwereld regel, bijvoorbeeld niet ingame voice gaan krijg je een per directe warn met een notatie erbij.',
-  ]), config.logColor).addFields(
+  ]) + '\n\n# ALTIJD IN (https://discord.com/channels/861598722260598784/1582113076151324702) ZITTEN ALS JE INGAME BENT.  Dit is de porto OOC van de amersfoort onderwereld discord (https://discord.gg/zV6kEPQdQ). In dit kanaal zit je als je ingame bent en je zit hier ALTIJD op mute / deafen.', config.logColor).addFields(
     {
       name: 'Contacten/connecties',
       value: nr([

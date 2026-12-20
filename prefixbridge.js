@@ -15,7 +15,7 @@ const ALLOWED = [
   'clear', 'clearuser',
 ];
 const EPHEMERAL = 64;
-const MAX_WORDS_AUTOCOMPLETE = 4; // hoeveel woorden een dropdown-waarde mag bevatten (bv. rang "La Mano Negra")
+const MAX_WORDS_AUTOCOMPLETE = 4; // hoeveel woorden een dropdown-waarde mag bevatten (bv. rang "El Jefe Sicario")
 const T = { SUB: 1, GROUP: 2, STRING: 3, INTEGER: 4, BOOLEAN: 5, USER: 6, CHANNEL: 7, ROLE: 8, MENTIONABLE: 9, NUMBER: 10, ATTACHMENT: 11 };
 const isNum = (t) => t === T.INTEGER || t === T.NUMBER;
 const ID_RE = /^\d{15,22}$/;
@@ -259,7 +259,7 @@ async function parseOptions(cmd, schema, tokens, content, message, client, base)
     }
 
     if (opt.autocomplete) {
-      // Probeer de langste combinatie woorden die precies een dropdown-keuze is (bv. "La Mano Negra")
+      // Probeer de langste combinatie woorden die precies een dropdown-keuze is (bv. "El Jefe Sicario")
       const maxN = Math.min(MAX_WORDS_AUTOCOMPLETE, left() - laterRequired);
       let found = null; let usedN = 0;
       for (let n = maxN; n >= 1 && !found; n--) {
