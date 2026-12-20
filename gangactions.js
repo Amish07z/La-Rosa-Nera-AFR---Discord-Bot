@@ -4,7 +4,7 @@
 const config = require('./config');
 const db = require('./db');
 const { embed, dm, canManageRole, setGangNick, sendToChannel } = require('./utils');
-const { scheduleLedenlijst, updateAfwezigPanel } = require('./panels');
+const { scheduleLedenlijst, updateAfwezigPanel, updateWarnPanel } = require('./panels');
 
 const ranks = config.ranks; // laagste -> hoogste
 const rankIdx = (m) => { let idx = -1; ranks.forEach((r, n) => { if (m.roles.cache.has(r.id)) idx = n; }); return idx; };
@@ -56,6 +56,17 @@ async function autoDemote(client, guild, member, cur, { reden, fallbackChannel }
   return { ok: true, text: `\n\n📉 **Automatisch gedegradeerd:** ${ranks[cur].name} ➜ ${ranks[newIdx].name}` };
 }
 
+// ---------- Warns wissen bij ontslag ----------
+// Wie uit de gang is ontslagen (/ontslagen, automatische kick, Discord verlaten) hoort niet meer in het warn-overzicht te staan:
+// warns uit data.json, Warn 1/2-rollen en het overzicht-embed worden bijgewerkt. Geeft het aantal gewiste warns terug.
+async function clearWarnsOnDismissal(client, guild, userId, reason = 'Ontslagen uit de gang: warns gewist') {
+  const removed = db.clearWarns(userId);
+  if (!removed.length) return 0;
+  try { await require('./modactions').syncWarnRoles(guild, userId, { reason }); } catch (e) { console.error('Warn-rollen na ontslag bijwerken mislukt:', e.message); }
+  await updateWarnPanel(client).catch((e) => console.error('Warn-overzicht na ontslag bijwerken mislukt:', e.message));
+  return removed.length;
+}
+
 // ---------- Automatisch uit de gang zetten (kick = ontslag) ----------
 async function autoDismiss(client, guild, member, cur, { reden, fallbackChannel, door = 'Automatisch (bot)', discordKick = config.autoWarn?.discordKick }) {
   const roles = config.dienstRoleIds.map((id) => role(guild, id)).filter((r) => r && member.roles.cache.has(r.id));
@@ -74,6 +85,7 @@ async function autoDismiss(client, guild, member, cur, { reden, fallbackChannel,
     return { ok: false, text: `⚠️ Automatische kick mislukt: ${err.message}. Gebruik /ontslagen handmatig.` };
   }
   db.setDismissal(member.id, { date: Date.now(), by: client.user.id, reason: reden, previousRank: vorigeRang });
+  await clearWarnsOnDismissal(client, guild, member.id, why).catch(() => {});
   await setGangNick(member, false, why);
   if (db.removeAbsent(member.id)) updateAfwezigPanel(client).catch(() => {});
 
@@ -113,4 +125,4 @@ async function applyWarnConsequence(client, guild, member, { nummer, reden, modI
   return null;
 }
 
-module.exports = { applyWarnConsequence, autoDemote, autoDismiss };
+module.exports = { applyWarnConsequence, autoDemote, autoDismiss, clearWarnsOnDismissal };

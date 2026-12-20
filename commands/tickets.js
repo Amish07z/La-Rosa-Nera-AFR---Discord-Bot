@@ -142,6 +142,16 @@ components.push({
     const lead = leadPing();
     const embeds = [introEmbed(type, i.user)];
     if (type.form) embeds.push(formEmbed());
+    // Sollicitatie van iemand die eerder bij ons is ontslagen: kleine waarschuwing voor de leiding
+    if (type.form) {
+      const eerder = db.getDismissal(i.user.id);
+      const heeftRol = !!(config.ontslagenRoleId && i.member?.roles?.cache?.has(config.ontslagenRoleId));
+      if (eerder || heeftRol) {
+        embeds.push(embed('⚠️ Eerder ontslagen', eerder
+          ? `${i.user} is eerder ontslagen bij La Rosa Nera.\n**Datum:** <t:${Math.floor(eerder.date / 1000)}:F>\n**Door:** <@${eerder.by}>\n**Vorige rang:** ${eerder.previousRank || 'onbekend'}\n**Reden:** ${eerder.reason || 'onbekend'}`
+          : `${i.user} heeft de **Ontslagen ganglid**-rol (eerder ontslagen), maar er is geen ontslag-registratie met details.`, config.darkColor));
+      }
+    }
     await ch.send({
       content: `${i.user} ${lead}`.trim(), embeds, components: ticketButtons(t, !!type.form),
       allowedMentions: { parse: ['users', 'roles'] },

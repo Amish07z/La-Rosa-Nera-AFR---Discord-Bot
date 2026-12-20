@@ -2,6 +2,7 @@ const { SlashCommandBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, Act
 const config = require('../config');
 const db = require('../db');
 const { E, embed, announce, dm, canManageRole, logAction, setGangNick, addZicht, addZichtPrive, vis, hasLevel } = require('../utils');
+const { clearWarnsOnDismissal } = require('../gangactions');
 const { updatePortoPanel, buildLedenlijst, refreshLedenlijst, scheduleLedenlijst, gangCount, updateAfwezigPanel, afwezigComponents } = require('../panels');
 
 const commands = [];
@@ -154,13 +155,14 @@ commands.push({
     await m.roles.remove(roles, `Ontslagen door ${i.user.tag}: ${reden}`);
     if (ontslagenRol && !m.roles.cache.has(ontslagenRol.id)) await m.roles.add(ontslagenRol, `Ontslagen door ${i.user.tag}: ${reden}`);
     db.setDismissal(user.id, { date: Date.now(), by: i.user.id, reason: reden, previousRank: cur !== -1 ? ranks[cur].name : 'geen' });
+    const gewisteWarns = await clearWarnsOnDismissal(client, i.guild, user.id, `Ontslagen door ${i.user.tag}: warns gewist`).catch(() => 0);
     await ensureInwoner(i, m, 'Ontslagen: terug naar Inwoner');
     const nickOk = await setGangNick(m, false, `Ontslagen door ${i.user.tag}`);
     const e = embed('📤 Ontslagen', `**Speler:** ${user}\n**Vorige rang:** ${cur !== -1 ? ranks[cur].name : 'geen'}\n**Door:** ${i.user}\n**Reden:** ${reden}\n**Verwijderde rollen:** ${roles.map((r) => r.name).join(', ')}`);
     await dm(user, e);
     await announce(i, client, 'ontslagen', e);
     if (!nickOk) i.followUp({ content: `⚠️ De bijnaam van ${user} kon niet worden aangepast (bot-rol te laag, of de bot mist de permissie *Bijnamen beheren*). Haal \`${config.namePrefix.trim()}\` handmatig weg.`, flags: E }).catch(() => {});
-    logAction(client, i, '❌ Ontslagen', `${user} ontslagen.\nReden: ${reden}`);
+    logAction(client, i, '❌ Ontslagen', `${user} ontslagen.\nReden: ${reden}${gewisteWarns ? `\n🧹 ${gewisteWarns} warn(s) uit het warn-overzicht gehaald.` : ''}`);
     if (db.removeAbsent(user.id)) updateAfwezigPanel(client).catch(() => {});
     scheduleLedenlijst(client, i.guild);
   },

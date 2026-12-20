@@ -53,6 +53,12 @@ module.exports = {
     for (const w of data.warns) { const e = m.get(w.userId) || { userId: w.userId, tag: null, count: 0 }; e.count++; if (w.tag) e.tag = w.tag; m.set(w.userId, e); }
     return [...m.values()];
   },
+  // Wist ALLE warns van een speler (bij ontslag uit de gang). Geeft de verwijderde warns terug.
+  clearWarns(userId) {
+    const removed = data.warns.filter((w) => w.userId === userId);
+    if (removed.length) { data.warns = data.warns.filter((w) => w.userId !== userId); save(); }
+    return removed;
+  },
   getWarn: (userId, nummer) => data.warns.find((w) => w.userId === userId && w.nummer === nummer) || null,
   removeWarn(userId, nummer) {
     const i = data.warns.findIndex((w) => w.userId === userId && w.nummer === nummer);

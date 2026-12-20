@@ -1,7 +1,8 @@
 const { Events, ActivityType } = require('discord.js');
 const config = require('../config');
 const { register } = require('../loader');
-const { hasLevel, levelName, embed, E, sendToChannel, dm } = require('../utils');
+const { hasLevel, levelName, embed, E, sendToChannel, dm, canManageRole } = require('../utils');
+const { clearWarnsOnDismissal } = require('../gangactions');
 const db = require('../db');
 const { updateBlacklistPanel, buildWelkom, updateAfwezigPanel, updatePortoPanel, scheduleLedenlijst, isLedenRole } = require('../panels');
 const { handleMessage } = require('../prefix');
@@ -94,6 +95,21 @@ on(client, Events.GuildMemberAdd, async (member) => {
 
   // Inwoner-rol wordt NIET meer automatisch gegeven: dat gebeurt pas na de knop in het regels-kanaal (verify.js)
 
+  // Eerder ontslagen en niet opnieuw aangenomen? Dan krijgt hij na terugkomst automatisch weer de Ontslagen ganglid-rol
+  // (Discord wist alle rollen als iemand de server verlaat).
+  try {
+    const d = db.getDismissal(member.id);
+    const h = db.getHired(member.id);
+    const rol = config.ontslagenRoleId ? member.guild.roles.cache.get(config.ontslagenRoleId) : null;
+    if (d && rol && !member.user.bot && !(h && h.date > d.date) && !member.roles.cache.has(rol.id)) {
+      if (!canManageRole(member.guild, rol)) console.error('Ontslagen-rol herstellen mislukt: bot-rol staat niet boven de Ontslagen ganglid-rol.');
+      else {
+        await member.roles.add(rol, 'Eerder ontslagen: Ontslagen ganglid-rol hersteld na terugkomst');
+        sendToChannel(client, 'logs', { embeds: [embed('🥀 Ontslagen lid teruggekeerd', `${member} (\`${member.user.username}\`) is terug in de server en heeft automatisch weer de <@&${rol.id}>-rol gekregen.\n**Ontslagen op:** <t:${Math.floor(d.date / 1000)}:F>\n**Reden destijds:** ${d.reason || 'onbekend'}`, config.darkColor)] });
+      }
+    }
+  } catch (err) { console.error('Ontslagen-rol herstellen mislukt:', err.message); }
+
   try {
     if (!config.channels.welkom) return;
     const ch = await client.channels.fetch(config.channels.welkom).catch(() => null);
@@ -123,12 +139,21 @@ on(client, Events.GuildMemberRemove, (member) => {
 
 // Gangmember verlaat de Discord: automatisch een ontslagen-embed (reden: Discord verlaten)
 // Na /ontslagen zijn de gang-rollen al weg, dus dan komt hier geen dubbele melding.
-on(client, Events.GuildMemberRemove, (member) => {
+on(client, Events.GuildMemberRemove, async (member) => {
   if (member.guild.id !== config.guildId) return;
   const gangIds = [config.gangRoleId, config.leadRoleId, ...config.ranks.map((r) => r.id)].filter(Boolean);
   const roles = [...member.roles.cache.values()].filter((r) => gangIds.includes(r.id));
-  if (!roles.length) return;
+  // Had hij alleen de Ontslagen-rol en staat hij (bijv. handmatig gegeven) nog niet in de ontslaghistorie? Dan alsnog vastleggen, zodat hij bij terugkomst de rol terugkrijgt.
+  if (!roles.length) {
+    if (config.ontslagenRoleId && member.roles.cache.has(config.ontslagenRoleId) && !db.getDismissal(member.id)) {
+      db.setDismissal(member.id, { date: Date.now(), by: client.user.id, reason: 'Onbekend (Ontslagen-rol zonder ontslag-registratie)', previousRank: 'onbekend' });
+    }
+    return;
+  }
   const rank = [...config.ranks].reverse().find((r) => member.roles.cache.has(r.id));
+  // Discord verlaten = ontslag: vastleggen in de ontslaghistorie en warns uit het warn-overzicht halen
+  db.setDismissal(member.id, { date: Date.now(), by: client.user.id, reason: 'Discord verlaten', previousRank: rank ? rank.name : 'geen' });
+  await clearWarnsOnDismissal(client, member.guild, member.id, 'Gang verlaten: warns gewist').catch((e) => console.error('Warns wissen na vertrek mislukt:', e.message));
   const e = embed('📤 Ontslagen', `**Speler:** <@${member.id}> (\`${member.user?.username || member.id}\`)\n**Vorige rang:** ${rank ? rank.name : 'geen'}\n**Door:** Automatisch (bot)\n**Reden:** Discord verlaten\n**Verwijderde rollen:** ${roles.map((r) => r.name).join(', ')}`);
   sendToChannel(client, 'ontslagen', { embeds: [e] });
 });
