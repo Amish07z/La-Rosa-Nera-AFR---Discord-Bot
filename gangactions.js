@@ -3,7 +3,7 @@
 // ontslaghistorie, ledenlijst), maar dan namens de bot.
 const config = require('./config');
 const db = require('./db');
-const { embed, dm, canManageRole, setGangNick, sendToChannel } = require('./utils');
+const { embed, dm, canManageRole, setGangNick, sendToChannel, isDismissedMember } = require('./utils');
 const { scheduleLedenlijst, updateAfwezigPanel, updateWarnPanel } = require('./panels');
 
 const ranks = config.ranks; // laagste -> hoogste
@@ -71,22 +71,29 @@ async function clearWarnsOnDismissal(client, guild, userId, reason = 'Ontslagen 
 // - lid heeft de Ontslagen ganglid-rol, of
 // - lid zit niet meer in de server en zijn ontslag-registratie is nieuwer dan zijn laatste warn.
 // Wordt bij het opstarten en na elke rolwijziging aangeroepen. Geeft het aantal gewiste warns terug.
+let purging = false;
 async function purgeDismissedWarns(client, guild) {
-  if (!guild) return 0;
-  let total = 0;
-  for (const u of db.getWarnedUsers()) {
-    const m = guild.members.cache.get(u.userId) || await guild.members.fetch(u.userId).catch(() => null);
-    let dismissed = false;
-    if (m) dismissed = !!(config.ontslagenRoleId && m.roles.cache.has(config.ontslagenRoleId));
-    else {
-      const d = db.getDismissal(u.userId);
-      const last = Math.max(0, ...db.getWarns(u.userId).map((w) => Number(w.date) || 0));
-      dismissed = !!d && Number(d.date) >= last;
+  if (!guild || purging) return 0;
+  purging = true;
+  try {
+    let total = 0;
+    for (const u of db.getWarnedUsers()) {
+      const m = guild.members.cache.get(u.userId) || await guild.members.fetch(u.userId).catch(() => null);
+      let dismissed = false;
+      if (m) dismissed = isDismissedMember(m);
+      else {
+        const d = db.getDismissal(u.userId);
+        const last = Math.max(0, ...db.getWarns(u.userId).map((w) => Number(w.date) || 0));
+        dismissed = !!d && Number(d.date) >= last;
+      }
+      if (dismissed) {
+        const n = await clearWarnsOnDismissal(client, guild, u.userId, 'Ontslagen: warns gewist (opschoning)').catch((e) => { console.error('Warns wissen mislukt:', e.message); return 0; });
+        console.log(`🧹 Warns van ontslagen lid ${u.tag || u.userId} (${u.userId}) gewist: ${n}`);
+        total += n;
+      }
     }
-    if (dismissed) total += await clearWarnsOnDismissal(client, guild, u.userId, 'Ontslagen: warns gewist (opschoning)').catch(() => 0);
-  }
-  if (total) console.log(`🧹 ${total} warn(s) van ontslagen leden uit het warn-overzicht gehaald.`);
-  return total;
+    return total;
+  } finally { purging = false; }
 }
 
 // ---------- Automatisch uit de gang zetten (kick = ontslag) ----------

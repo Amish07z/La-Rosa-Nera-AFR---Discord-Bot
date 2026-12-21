@@ -212,7 +212,21 @@ function updateBlacklistPanel(client, fallback = null) {
 
 // ================= WARN-OVERZICHT (1 embed, wordt bijgewerkt) =================
 async function buildWarns(client) {
-  const users = db.getWarnedUsers().map((u) => ({ ...u, warns: db.getWarns(u.userId) })).filter((u) => u.warns.length);
+  let users = db.getWarnedUsers().map((u) => ({ ...u, warns: db.getWarns(u.userId) })).filter((u) => u.warns.length);
+  // Ontslagen leden horen nooit in het overzicht: direct verbergen en op de achtergrond definitief opschonen
+  const guild = client.guilds.cache.get(config.guildId);
+  if (guild) {
+    const keep = [];
+    for (const u of users) {
+      const m = guild.members.cache.get(u.userId) || await guild.members.fetch(u.userId).catch(() => null);
+      let weg = false;
+      if (m) weg = require('./utils').isDismissedMember(m);
+      else { const d = db.getDismissal(u.userId); weg = !!d && Number(d.date) >= Math.max(0, ...u.warns.map((w) => Number(w.date) || 0)); } // vertrokken na ontslag
+      if (!weg) keep.push(u);
+    }
+    if (keep.length !== users.length) setImmediate(() => require('./gangactions').purgeDismissedWarns(client, guild).catch(() => {}));
+    users = keep;
+  }
   users.sort((a, b) => a.warns[0].date - b.warns[0].date);
   const blocks = [];
   for (const u of users) {

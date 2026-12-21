@@ -2,7 +2,7 @@ const { Events, ActivityType } = require('discord.js');
 const config = require('../config');
 const { register } = require('../loader');
 const { hasLevel, levelName, embed, E, sendToChannel, dm, canManageRole } = require('../utils');
-const { clearWarnsOnDismissal } = require('../gangactions');
+const { clearWarnsOnDismissal, purgeDismissedWarns } = require('../gangactions');
 const db = require('../db');
 const { updateBlacklistPanel, buildWelkom, updateAfwezigPanel, updatePortoPanel, scheduleLedenlijst, isLedenRole } = require('../panels');
 const { handleMessage } = require('../prefix');
@@ -68,6 +68,8 @@ on(client, Events.ClientReady, async (c) => {
   setInterval(expireAbsent, 60 * 1000);
 
   // Warns verlopen automatisch na de ingestelde termijn; rollen en het warn-overzicht worden direct gesynchroniseerd.
+  // Elke 2 minuten: warns van ontslagen leden (ook handmatig ontslagen) automatisch uit het overzicht halen
+  setInterval(() => purgeDismissedWarns(c, c.guilds.cache.get(config.guildId)).catch(() => {}), 2 * 60 * 1000);
   const expireWarns = () => require('../modactions').expireWarns(c).catch((e) => console.error('Warns laten verlopen mislukt:', e.message));
   expireWarns();
   setInterval(expireWarns, 30 * 1000);

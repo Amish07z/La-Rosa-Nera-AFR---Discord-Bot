@@ -31,6 +31,17 @@ function hasLevel(member, level) {
   return false;
 }
 
+// Is dit lid ontslagen? = heeft de Ontslagen ganglid-rol (op ID, of een rol met "ontslagen" in de naam) en geen gangrang.
+// Zo blijft de herkenning werken als het rol-ID in config.js niet (meer) klopt, en telt een heraangenomen lid met een restje van de rol niet mee.
+function isDismissedMember(member) {
+  const roles = member?.roles?.cache;
+  if (!roles) return false;
+  const hasRole = (config.ontslagenRoleId && roles.has(config.ontslagenRoleId)) || roles.some((r) => /ontslagen/i.test(r?.name || ''));
+  if (!hasRole) return false;
+  const rankIds = [...config.ranks, ...(config.extraRanks || [])].map((r) => r.id);
+  return !rankIds.some((id) => roles.has(id));
+}
+
 function embed(title, description, color = config.color) {
   const e = new EmbedBuilder().setColor(color).setTimestamp().setFooter({ text: config.footerText });
   if (title) e.setTitle(title);
@@ -175,4 +186,4 @@ const fmtLeft = (ms) => {
 };
 const idFromInput = (s) => { const id = String(s || '').trim().replace(/[<@!>]/g, ''); return /^\d{15,25}$/.test(id) ? id : null; };
 
-module.exports = { isFullAccess, getBans, invalidateBans, getTimedOut, fmtLeft, idFromInput, addZicht, addZichtPrive, vis, E, hasLevel, levelName, embed, sendToChannel, logAction, logEmbed, dateNL, setGangNick, stripPrefix, announce, appealLine, dm, markDm, recentlyDmed, outranks, canManageRole };
+module.exports = { isDismissedMember, isFullAccess, getBans, invalidateBans, getTimedOut, fmtLeft, idFromInput, addZicht, addZichtPrive, vis, E, hasLevel, levelName, embed, sendToChannel, logAction, logEmbed, dateNL, setGangNick, stripPrefix, announce, appealLine, dm, markDm, recentlyDmed, outranks, canManageRole };

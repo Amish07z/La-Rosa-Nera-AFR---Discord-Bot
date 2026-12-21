@@ -2,7 +2,7 @@
 // Elke actie werkt ook meteen het overzicht-embed bij en (bij warns) de Warn 1 / Warn 2-rollen.
 const config = require('./config');
 const db = require('./db');
-const { embed, dm, outranks, canManageRole, logAction, sendToChannel } = require('./utils');
+const { embed, dm, outranks, canManageRole, logAction, sendToChannel, isDismissedMember } = require('./utils');
 const { updateWarnPanel, updateBlacklistPanel } = require('./panels');
 const { applyWarnConsequence, purgeDismissedWarns } = require('./gangactions');
 
@@ -13,7 +13,8 @@ async function syncWarnRoles(guild, userId, { onlyAdd = false, reason = 'Warn-ro
   const map = config.warnRoleIds || {};
   const member = guild.members.cache.get(userId) || await guild.members.fetch(userId).catch(() => null);
   if (!member) return { ok: true, absent: true }; // niet (meer) in de server: niets te doen
-  const have = new Set(db.getWarns(userId).map((w) => w.nummer));
+  // Ontslagen leden krijgen nooit Warn-rollen (en raken ze kwijt): hun warns horen niet meer in het overzicht
+  const have = new Set(isDismissedMember(member) ? [] : db.getWarns(userId).map((w) => w.nummer));
   let ok = true;
   for (const [n, roleId] of Object.entries(map)) {
     if (!roleId) continue;
