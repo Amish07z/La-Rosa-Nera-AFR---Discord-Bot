@@ -3,7 +3,7 @@
 // (zelfde opties, zelfde reply/deferReply/editReply/followUp) en roept gewoon cmd.execute() aan.
 // ban/unban/kick/timeout/untimeout/purge/slowmode/mute/unmute worden nog steeds door prefix.js zelf afgehandeld.
 const config = require('./config');
-const { hasLevel, levelName, embed } = require('./utils');
+const { canUseCommand, requiredText, embed } = require('./utils');
 
 // Alleen deze commando's werken met ! en ? (gang-beheer). Aanpassen kan hier, of via config.prefixBridgeCommands in config.js.
 // ban/unban/kick/timeout/untimeout/mute/unmute/purge/slowmode worden los door prefix.js afgehandeld.
@@ -12,7 +12,7 @@ const ALLOWED = [
   'blacklist', 'unblacklist', 'blacklistlijst',
   'aangenomen', 'ontslagen', 'promo', 'demote', 'ranglijst',
   'afwezig', 'aanwezig', 'portochange', 'editmax',
-  'clear', 'clearuser',
+  'clear', 'clearuser', 'perms',
 ];
 const EPHEMERAL = 64;
 const MAX_WORDS_AUTOCOMPLETE = 4; // hoeveel woorden een dropdown-waarde mag bevatten (bv. rang "El Jefe Sicario")
@@ -334,8 +334,8 @@ async function handle(message, client, prefix) {
   message.member = member;
   const reply = (p) => message.reply({ ...(typeof p === 'string' ? { embeds: [textEmbed(p)] } : p), allowedMentions: { repliedUser: false } }).catch(() => {});
 
-  if (!hasLevel(member, cmd.level)) {
-    reply({ embeds: [embed('⛔ Geen toegang', `Je hebt geen permissie om \`${prefix}${name}\` te gebruiken.\nVereist: **${levelName(cmd.level)}**.`)] });
+  if (!canUseCommand(member, name, cmd.level)) {
+    reply({ embeds: [embed('⛔ Geen toegang', `Je hebt geen permissie om \`${prefix}${name}\` te gebruiken.\nVereist: ${requiredText(name, cmd.level)}.`)] });
     return true;
   }
 

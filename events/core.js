@@ -1,7 +1,7 @@
 const { Events, ActivityType } = require('discord.js');
 const config = require('../config');
 const { register } = require('../loader');
-const { hasLevel, levelName, embed, E, sendToChannel, dm, canManageRole, isDismissedMember } = require('../utils');
+const { canUseCommand, requiredText, embed, E, sendToChannel, dm, canManageRole, isDismissedMember } = require('../utils');
 const { clearWarnsOnDismissal, purgeDismissedWarns } = require('../gangactions');
 const db = require('../db');
 const { updateBlacklistPanel, buildWelkom, updateAfwezigPanel, updatePortoPanel, scheduleLedenlijst, isLedenRole } = require('../panels');
@@ -223,8 +223,8 @@ on(client, Events.InteractionCreate, async (i) => {
     if (i.isChatInputCommand()) {
       const cmd = client.commands.get(i.commandName);
       if (!cmd) return;
-      if (!hasLevel(i.member, cmd.level)) {
-        return i.reply({ embeds: [embed('⛔ Geen toegang', `Je hebt geen permissie om \`/${i.commandName}\` te gebruiken.\nVereist: **${levelName(cmd.level)}**.`)], flags: E });
+      if (!canUseCommand(i.member, cmd.data.name, cmd.level)) {
+        return i.reply({ embeds: [embed('⛔ Geen toegang', `Je hebt geen permissie om \`/${i.commandName}\` te gebruiken.\nVereist: ${requiredText(cmd.data.name, cmd.level)}.`)], flags: E });
       }
       return await cmd.execute(i, client);
     }

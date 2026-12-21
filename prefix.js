@@ -2,7 +2,7 @@
 // Alle overige commando's (warn, blacklist, aangenomen, ...) worden doorgegeven aan prefixbridge.js
 const { PermissionFlagsBits } = require('discord.js');
 const config = require('./config');
-const { isFullAccess, hasLevel, levelName, embed, invalidateBans, markDm } = require('./utils');
+const { isFullAccess, canUseCommand, requiredText, embed, invalidateBans, markDm } = require('./utils');
 
 const PREFIXES = ['!', '?'];
 const NO_REASON = 'Geen reden opgegeven';
@@ -69,7 +69,7 @@ async function handleMessage(message, client) {
   const member = message.member || await message.guild.members.fetch(message.author.id).catch(() => null);
   if (!member) return;
   const level = LEVEL[cmd] || 'staff';
-  if (!hasLevel(member, level)) return message.reply({ embeds: [embed('⛔ Geen toegang', `Je hebt geen permissie om \`${prefix}${name}\` te gebruiken.\nVereist: **${levelName(level)}**.`)], allowedMentions: { repliedUser: false } }).catch(() => {});
+  if (!canUseCommand(member, cmd, level)) return message.reply({ embeds: [embed('⛔ Geen toegang', `Je hebt geen permissie om \`${prefix}${name}\` te gebruiken.\nVereist: ${requiredText(cmd, level)}.`)], allowedMentions: { repliedUser: false } }).catch(() => {});
 
   try {
     // ---------- unban ----------

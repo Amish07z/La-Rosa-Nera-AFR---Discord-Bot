@@ -7,7 +7,7 @@ Thema: zwart / bloedrood (kleuren staan bovenaan `config.js`: `color`, `logColor
 - Rollen: `inwonerRoleId` + `verify.channelId` (regels-accepteren), `actiefRoleId`, `nonActiefRoleId`, `warnRoleIds`, `blacklistRoleId`
 - Ticket-categorieën: `ticketTypes[].categoryId`
 - Beheerders: `antinukeAdminIds`, `antinukeDmIds`, `antinukeWhitelistRoleIds` (de server-eigenaar heeft altijd toegang)
-- Rechten: management = El Jefe + Subjefe. Wil je dat Consigliere/Caporegime ook warn/mute/tickets mogen beheren, zet hun rol-ID in `staffRoleIds`.
+- Rechten: management = Consigliere of hoger (Consigliere, Subjefe, El Jefe). Het Kader houdt de staff- en gang-commands. Wie in Discord het recht heeft (bv. leden bannen) mag ook het bijbehorende command gebruiken (`permAccess` in config.js, bekijk per lid met `/perms`). Wil je dat Caporegime ook warn/mute/tickets mogen beheren, zet zijn rol-ID in `staffRoleIds`.
 
 ## Lokaal draaien
 1. `npm install`

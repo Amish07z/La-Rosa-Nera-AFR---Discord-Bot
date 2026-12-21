@@ -118,16 +118,35 @@ module.exports = {
   ],
 
   // ===== BEHEERRECHTEN =====
-  // Management: promo/demote/ontslagen/aangenomen/blacklist/ban/ticketpanel/etc.
+  // Management = Consigliere of hoger: blacklist/ban/ticketpanel/refresh/regels/etc. (level 'management').
+  // Het KADER (LRN Lead, hierboven) houdt de staff- en gang-commands (warn/mute/clear/promo/demote/ontslagen/aangenomen/poll/...), maar niet deze management-commands.
   managementRoleIds: [
     '1582128984093884466', // El Jefe
     '1582129114096074793', // Subjefe
+    '1582129158769872998', // Consigliere
     '1318654897654333550', // * (hoogste rechten)
     '1582117626899988480', // -- (volledige rechten, net als LRN Lead)
   ],
-  // Staff: warn/mute/clear/tickets beheren/etc. Management heeft dit automatisch. Extra rollen die staff mogen zijn kun je hier toevoegen
-  // (bijv. Consigliere en Caporegime: zet hun rol-ID hieronder erbij).
+  // Staff: warn/mute/clear/tickets beheren/etc. Kader en management hebben dit automatisch. Extra rollen die staff mogen zijn kun je hier toevoegen
+  // (bijv. Caporegime: zet zijn rol-ID hieronder erbij).
   staffRoleIds: [],
+  // ===== TOEGANG OP BASIS VAN DISCORD-RECHTEN =====
+  // Heeft een lid in Discord het recht om iets te doen (bv. leden bannen), dan mag hij het bijbehorende bot-command ook gebruiken:
+  // /ban, ?ban, !ban enz. De bot kijkt daarvoor naar ALLE rollen van het lid samen (en Administrator). Met /perms zie je per lid wat hij mag.
+  // Rolhiërarchie-checks blijven gelden. Gang-commands (promo, demote, ontslagen, blacklist, ...) en admin/dev-commands blijven alleen voor rollen.
+  // Zet enabled op false om dit uit te zetten, of pas de lijst aan: command: [Discord-rechten die ALLEMAAL nodig zijn].
+  permAccess: {
+    enabled: true,
+    commands: {
+      ban: ['BanMembers'], unban: ['BanMembers'],
+      kick: ['KickMembers'],
+      timeout: ['ModerateMembers'], untimeout: ['ModerateMembers'], mute: ['ModerateMembers'], unmute: ['ModerateMembers'],
+      purge: ['ManageMessages'], clear: ['ManageMessages'], clearuser: ['ManageMessages'],
+      slowmode: ['ManageChannels'], lock: ['ManageChannels'], unlock: ['ManageChannels'],
+      role: ['ManageRoles'],
+      auditlog: ['ViewAuditLog'],
+    },
+  },
   // Rol die iemand krijgt bij /blacklist (optioneel, laat leeg = geen rol)
   blacklistRoleId: '',
 

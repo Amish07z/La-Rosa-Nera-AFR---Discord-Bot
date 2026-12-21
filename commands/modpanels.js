@@ -1,4 +1,4 @@
-// Knoppen onder het warn-overzicht (wp_*) en het blacklist-overzicht (bp_*). Alleen voor Subjefe of hoger.
+// Knoppen onder het warn-overzicht (wp_*) en het blacklist-overzicht (bp_*). Alleen voor het Kader en Consigliere of hoger.
 // Flow warn geven:      knop -> speler kiezen -> formulier (nummer + reden)
 // Flow warn intrekken:  knop -> gewarnde speler kiezen -> (welke warn) -> formulier (reden)
 // Flow blacklist:       knop -> speler kiezen -> formulier (reden + dagen)  |  knop -> speler kiezen = direct van de lijst
@@ -11,7 +11,7 @@ const { E, hasLevel } = require('../utils');
 const { doWarn, doRemoveWarn, doBlacklist, doUnblacklist, lowestFreeWarn } = require('../modactions');
 
 const components = [];
-const NO_ACCESS = '⛔ Alleen de leiding (Subjefe of hoger) mag dit gebruiken.';
+const NO_ACCESS = '⛔ Alleen het Kader of Consigliere en hoger mag dit gebruiken.';
 const guard = (i) => (hasLevel(i.member, 'lead') ? false : (i.reply({ content: NO_ACCESS, flags: E }).catch(() => {}), true));
 const field = (id, label, { style = TextInputStyle.Short, required = true, max = 100, placeholder, value } = {}) => {
   const t = new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(style).setRequired(required).setMaxLength(max);

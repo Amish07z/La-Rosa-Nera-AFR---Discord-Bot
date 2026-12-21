@@ -397,11 +397,11 @@ commands.push({
   },
 });
 
-// Knop "Porto aanpassen": zelfde rechten als /portochange (staff = Subjefe of hoger)
+// Knop "Porto aanpassen": zelfde rechten als /portochange (staff = Kader of Consigliere en hoger)
 components.push({
   match: (id) => id === 'porto_change',
   async execute(i) {
-    if (!hasLevel(i.member, 'staff')) return deny(i, 'Alleen de leiding (Subjefe of hoger) kan de porto aanpassen.');
+    if (!hasLevel(i.member, 'staff')) return deny(i, 'Alleen het Kader of Consigliere en hoger kan de porto aanpassen.');
     const input = new TextInputBuilder().setCustomId('freq').setLabel('Nieuwe frequentie').setStyle(TextInputStyle.Short)
       .setRequired(true).setMaxLength(20).setPlaceholder('bijv. 642');
     const cur = db.data.porto?.frequentie;
@@ -412,7 +412,7 @@ components.push({
 components.push({
   match: (id) => id === 'porto_modal',
   async execute(i, client) {
-    if (!hasLevel(i.member, 'staff')) return deny(i, 'Alleen de leiding (Subjefe of hoger) kan de porto aanpassen.');
+    if (!hasLevel(i.member, 'staff')) return deny(i, 'Alleen het Kader of Consigliere en hoger kan de porto aanpassen.');
     const freq = i.fields.getTextInputValue('freq').trim();
     if (!PORTO_RE.test(freq)) return deny(i, 'Ongeldige frequentie. Gebruik alleen cijfers/letters, bijv. `642`.');
     await i.deferReply({ flags: E });

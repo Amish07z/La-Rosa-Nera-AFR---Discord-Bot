@@ -4,10 +4,14 @@ const config = require('./config');
 const E = MessageFlags.Ephemeral;
 
 // level: 'everyone' | 'gang' | 'staff' | 'lead' | 'management' | 'admin'
-// Toegang gaat puur via rollen uit config.js (geen Discord-beheerder nodig).
-// management, lead en staff = Lead-rol of hoger (Big Brother en Chief Enforcer tellen ook). Inwoners hebben hier geen toegang toe.
-// admin = server-eigenaar, ID's in config.antinukeAdminIds of rollen in config.fullAccessRoleIds.
-const LEVEL_NAMES = { gang: 'La Rosa Nera-lid (gangrol of hoger)', staff: 'Staff (Subjefe of hoger)', lead: 'Subjefe of hoger', management: 'Management (Subjefe of hoger)', admin: 'Server-eigenaar of de *-rol' };
+// Toegang gaat via rollen uit config.js (geen Discord-beheerder nodig):
+//  - management = Consigliere of hoger (config.managementRoleIds: Consigliere, Subjefe, El Jefe, --, *)
+//  - lead       = Kader (LRN Lead / config.kaderRoleIds) of management: de gang-commands (promo, demote, ontslagen, aangenomen, poll, ...)
+//  - staff      = Kader of management (+ config.staffRoleIds): warn/mute/clear/tickets beheren/etc.
+//  - gang       = iedereen met de gangrol of een rang
+//  - admin      = server-eigenaar, ID's in config.antinukeAdminIds of rollen in config.fullAccessRoleIds.
+// Daarnaast kan een lid een command gebruiken als zijn DISCORD-rechten daarvoor genoeg zijn (zie canUseCommand / config.permAccess).
+const LEVEL_NAMES = { gang: 'La Rosa Nera-lid (gangrol of hoger)', staff: 'Staff (Kader of Consigliere of hoger)', lead: 'Kader of Consigliere of hoger', management: 'Management (Consigliere of hoger)', admin: 'Server-eigenaar of de *-rol' };
 const levelName = (level) => LEVEL_NAMES[level] || level;
 
 // Volledige toegang: server-eigenaar, antinukeAdminIds of een rol uit config.fullAccessRoleIds (*)
@@ -23,12 +27,41 @@ function hasLevel(member, level) {
   if (isFullAccess(member)) return true;
   if (level === 'admin') return false; // admin/dev-commando's: alleen volledige toegang (niet het kader)
   const has = (ids) => ids.some((id) => id && member.roles.cache.has(id));
-  const isLead = has(config.managementRoleIds) || has([config.leadRoleId]) || has(config.kaderRoleIds || []);
-  if (level === 'management' || level === 'lead') return isLead;
-  if (level === 'staff') return isLead || has(config.staffRoleIds);
+  const isManagement = has(config.managementRoleIds || []);
+  const isKader = has([config.leadRoleId]) || has(config.kaderRoleIds || []);
+  if (level === 'management') return isManagement; // Consigliere of hoger (het Kader zelf telt hier NIET)
+  if (level === 'lead') return isManagement || isKader;
+  if (level === 'staff') return isManagement || isKader || has(config.staffRoleIds || []);
   // gang = iedereen met de gangrol (of een rang / leiding / staff)
-  if (level === 'gang') return isLead || has(config.staffRoleIds) || has([config.gangRoleId]) || has(config.ranks.map((r) => r.id));
+  if (level === 'gang') return isManagement || isKader || has(config.staffRoleIds || []) || has([config.gangRoleId]) || has(config.ranks.map((r) => r.id));
   return false;
+}
+
+// ---- Toegang op basis van Discord-rechten ----
+// config.permAccess.commands koppelt een command aan de Discord-rechten die daarvoor nodig zijn (bv. ban -> BanMembers).
+// Wie die rechten heeft (via welke rol dan ook, of Administrator) mag het command ook gebruiken, met "/" en met "?" / "!".
+// Admin/dev-commando's en commands zonder koppeling blijven puur rol-gebonden. De rolhiërarchie-checks in de commands zelf blijven gelden.
+const permNeeded = (name) => {
+  const pa = config.permAccess;
+  if (!pa || pa.enabled === false) return null;
+  const list = pa.commands?.[name];
+  return Array.isArray(list) && list.length ? list : null;
+};
+const memberPerms = (member) => member?.permissions || null;
+const hasDiscordPerms = (member, perms) => !!perms && !!memberPerms(member) && perms.every((p) => memberPerms(member).has(p));
+
+// Geeft { ok, via } terug: via = 'rol' | 'discord' | null
+function accessFor(member, name, level) {
+  if (hasLevel(member, level)) return { ok: true, via: 'rol' };
+  if (level === 'admin' || level === 'everyone') return { ok: false, via: null };
+  if (hasDiscordPerms(member, permNeeded(name))) return { ok: true, via: 'discord' };
+  return { ok: false, via: null };
+}
+const canUseCommand = (member, name, level) => accessFor(member, name, level).ok;
+// Tekst voor de "Geen toegang"-melding: rol-eis + eventueel het Discord-recht dat ook voldoet
+function requiredText(name, level) {
+  const perms = level === 'admin' ? null : permNeeded(name);
+  return `**${levelName(level)}**${perms ? ` of het Discord-recht **${perms.join(' + ')}**` : ''}`;
 }
 
 // Is dit lid ontslagen? Herkend op:
@@ -195,4 +228,4 @@ const fmtLeft = (ms) => {
 };
 const idFromInput = (s) => { const id = String(s || '').trim().replace(/[<@!>]/g, ''); return /^\d{15,25}$/.test(id) ? id : null; };
 
-module.exports = { isDismissedMember, isFullAccess, getBans, invalidateBans, getTimedOut, fmtLeft, idFromInput, addZicht, addZichtPrive, vis, E, hasLevel, levelName, embed, sendToChannel, logAction, logEmbed, dateNL, setGangNick, stripPrefix, announce, appealLine, dm, markDm, recentlyDmed, outranks, canManageRole };
+module.exports = { accessFor, canUseCommand, requiredText, permNeeded, hasDiscordPerms, isDismissedMember, isFullAccess, getBans, invalidateBans, getTimedOut, fmtLeft, idFromInput, addZicht, addZichtPrive, vis, E, hasLevel, levelName, embed, sendToChannel, logAction, logEmbed, dateNL, setGangNick, stripPrefix, announce, appealLine, dm, markDm, recentlyDmed, outranks, canManageRole };

@@ -67,7 +67,7 @@ function buildPorto() {
   if (p) e.setTimestamp(p.changedAt);
   return e;
 }
-// Knop onder het porto-bericht: alleen staff (Subjefe+) mag hem gebruiken, dat wordt in de handler gecontroleerd
+// Knop onder het porto-bericht: alleen staff (Kader / Consigliere+) mag hem gebruiken, dat wordt in de handler gecontroleerd
 const portoComponents = () => [new ActionRowBuilder().addComponents(
   new ButtonBuilder().setCustomId('porto_change').setLabel('Porto aanpassen').setEmoji('📻').setStyle(ButtonStyle.Danger),
 )];
@@ -209,7 +209,7 @@ async function buildBlacklist(client) {
   if (!blocks.length) return [embed('🚫 La Rosa Nera Blacklist', `${head}\n\nMomenteel staat er niemand op de blacklist.`, config.logColor)];
   return pageEmbeds('🚫 La Rosa Nera Blacklist', head, blocks);
 }
-// Knoppen onder het blacklist-overzicht: alleen Subjefe+ (wordt in de handler gecontroleerd)
+// Knoppen onder het blacklist-overzicht: alleen Kader / Consigliere+ (wordt in de handler gecontroleerd)
 const blacklistComponents = () => [new ActionRowBuilder().addComponents(
   new ButtonBuilder().setCustomId('bp_add').setLabel('Blacklist toevoegen').setEmoji('🚫').setStyle(ButtonStyle.Danger),
   new ButtonBuilder().setCustomId('bp_rem').setLabel('Blacklist verwijderen').setEmoji('🥀').setStyle(ButtonStyle.Secondary),
@@ -395,6 +395,7 @@ const OVERZICHT = [
     ['/memberinfo [user]', 'Bekijk gang-profiel of algemene info over een lid'],
     ['/ranglijst', 'Toon alle La Rosa Nera-leden per rang'],
     ['/warns [user]', 'Bekijk de waarschuwingen van een lid'],
+    ['/perms [lid]', 'Analyseer de Discord-rechten van een lid en welke commands hij mag gebruiken'],
     ['/serverinfo', 'Bekijk serverinformatie'],
     ['/serverstatus', 'Bekijk de status van de FiveM server'],
     ['/avatar [user]', 'Bekijk een avatar op volledige grootte'],
