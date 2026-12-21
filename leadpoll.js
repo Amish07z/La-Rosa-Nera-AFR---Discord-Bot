@@ -231,6 +231,29 @@ async function sync(client, guild, { onlyId = null, progress = null } = {}) {
   return res;
 }
 
+// ---------- /refresh: alle bestaande poll-embeds + het overzicht snel bijwerken ----------
+// Parallel (5 tegelijk), zonder alle reacties opnieuw te lezen. Ontbrekende embeds voor nieuwe gangleden worden aangemaakt,
+// embeds van leden die geen ganglid meer zijn opgeruimd. Doet niets als /poll nog nooit is gebruikt.
+async function refreshAllPolls(client, guild) {
+  if (!Object.keys(polls()).length) return null;
+  const res = { refreshed: 0, removed: 0, created: 0 };
+  await loadMembers(guild);
+  const list = Object.values(polls());
+  const work = list.slice();
+  const worker = async () => {
+    for (let poll; (poll = work.shift());) {
+      const m = guild.members.cache.get(poll.targetId);
+      if (!m || !eligible(m)) { await removePoll(client, poll); res.removed++; continue; }
+      await refreshMessage(client, poll).then(() => { res.refreshed++; }).catch(() => {});
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker(), worker()]);
+  const missing = [...guild.members.cache.values()].filter((m) => eligible(m) && !polls()[m.id]);
+  if (missing.length) { const r = await sync(client, guild).catch(() => null); if (r) res.created = r.created; }
+  await refreshOverview(client);
+  return res;
+}
+
 // ---------- doorvoeren ----------
 const post = async (client, keys, payload) => {
   for (const k of keys) { if (config.channels[k]) { const msg = await sendToChannel(client, k, payload); if (msg) return msg; } }
@@ -487,4 +510,4 @@ function destroy(client) {
   clearTimeout(overviewTimer); listeners = []; timers.forEach((t) => { clearTimeout(t); clearInterval(t); }); timers = [];
 }
 
-module.exports = { init, destroy, sync, postOverview, refreshOverview, buildOverview, onButton, eligible, PREFIX, KINDS, plan, tally };
+module.exports = { init, destroy, sync, refreshAllPolls, postOverview, refreshOverview, buildOverview, onButton, eligible, PREFIX, KINDS, plan, tally };

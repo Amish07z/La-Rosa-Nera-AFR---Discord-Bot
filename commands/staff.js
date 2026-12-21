@@ -515,7 +515,9 @@ components.push({
 
     const uitslag = goed ? '✅ Afwezigheid goedgekeurd' : '❌ Afwezigheid afgekeurd';
     const body = `<@${uid}>${pendingEdit ? ' (wijziging)' : ''}\n📅 **Van:** ${v.van}  ➜  **Tot:** ${v.tot}\n📝 **Reden:** ${v.reden}\n\n${goed ? '✅ Goedgekeurd' : '❌ Afgekeurd'} door ${i.user}`;
-    await i.editReply({ content: '', embeds: [embed(uitslag, body, goed ? config.logColor : config.darkColor)], components: [], allowedMentions: { parse: [] } });
+    const uitslagMsg = await i.editReply({ content: '', embeds: [embed(uitslag, body, goed ? config.logColor : config.darkColor)], components: [], allowedMentions: { parse: [] } });
+    // Tijdelijke melding: wie het goed/afkeurde staat al in het grote overzicht, dus dit bericht verdwijnt vanzelf weer uit het kanaal
+    setTimeout(() => (uitslagMsg?.delete ? uitslagMsg.delete() : i.message?.delete?.())?.catch?.(() => {}), 10 * 1000);
     if (member) dm(member.user, embed(uitslag, goed
       ? `Je afwezigheid (**${v.van}** t/m **${v.tot}**) is goedgekeurd door ${i.user.username}.${roleOk ? '' : '\n⚠️ Je Actief/Non-actief-rol kon niet worden gewisseld; laat dit door de leiding regelen.'}`
       : `Je afwezigheid (**${v.van}** t/m **${v.tot}**) is afgekeurd door ${i.user.username}.${pendingEdit ? ' Je huidige afwezigheid blijft gelden.' : ' Neem contact op met de leiding als je vragen hebt.'}`, goed ? config.logColor : config.darkColor));

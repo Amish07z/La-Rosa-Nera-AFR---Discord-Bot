@@ -61,37 +61,41 @@ async function autoDemote(client, guild, member, cur, { reden, fallbackChannel }
 // warns uit data.json, Warn 1/2-rollen en het overzicht-embed worden bijgewerkt. Geeft het aantal gewiste warns terug.
 async function clearWarnsOnDismissal(client, guild, userId, reason = 'Ontslagen uit de gang: warns gewist') {
   const removed = db.clearWarns(userId);
-  if (!removed.length) return 0;
-  try { await require('./modactions').syncWarnRoles(guild, userId, { reason }); } catch (e) { console.error('Warn-rollen na ontslag bijwerken mislukt:', e.message); }
-  await updateWarnPanel(client).catch((e) => console.error('Warn-overzicht na ontslag bijwerken mislukt:', e.message));
+  // Warn-rollen ALTIJD afnemen, ook als er geen warns (meer) in de opslag stonden (bv. verlopen warns of handmatig gegeven rol)
+  let roleChanged = false;
+  try { roleChanged = !!(await require('./modactions').syncWarnRoles(guild, userId, { reason })).changed; } catch (e) { console.error('Warn-rollen na ontslag bijwerken mislukt:', e.message); }
+  if (removed.length || roleChanged) await updateWarnPanel(client).catch((e) => console.error('Warn-overzicht na ontslag bijwerken mislukt:', e.message));
   return removed.length;
 }
 
-// Opschoning: haalt de warns weg van iedereen die al ontslagen is, ook als dat handmatig (zonder /ontslagen) gebeurde:
-// - lid heeft de Ontslagen ganglid-rol, of
-// - lid zit niet meer in de server en zijn ontslag-registratie is nieuwer dan zijn laatste warn.
-// Wordt bij het opstarten en na elke rolwijziging aangeroepen. Geeft het aantal gewiste warns terug.
-let purging = false;
+// Opschoning: haalt de warns EN Warn-rollen weg van iedereen die ontslagen is (zie utils.isDismissedMember), ook bij handmatig ontslag:
+// - iedereen met warns in de opslag
+// - iedereen die nog een Warn 1/2-rol heeft, ook zonder warns in de opslag
+// Wordt bij opstarten, na rolwijzigingen, bij /refresh en elke 30s aangeroepen. Geeft het aantal gewiste warns terug.
+let purging = false, purgeAgain = false;
 async function purgeDismissedWarns(client, guild) {
-  if (!guild || purging) return 0;
+  if (!guild) return 0;
+  if (purging) { purgeAgain = true; return 0; }
   purging = true;
+  let total = 0;
   try {
-    let total = 0;
-    for (const u of db.getWarnedUsers()) {
-      const m = guild.members.cache.get(u.userId) || await guild.members.fetch(u.userId).catch(() => null);
-      let dismissed = false;
-      if (m) dismissed = isDismissedMember(m);
-      else {
-        const d = db.getDismissal(u.userId);
-        const last = Math.max(0, ...db.getWarns(u.userId).map((w) => Number(w.date) || 0));
-        dismissed = !!d && Number(d.date) >= last;
-      }
-      if (dismissed) {
-        const n = await clearWarnsOnDismissal(client, guild, u.userId, 'Ontslagen: warns gewist (opschoning)').catch((e) => { console.error('Warns wissen mislukt:', e.message); return 0; });
-        console.log(`🧹 Warns van ontslagen lid ${u.tag || u.userId} (${u.userId}) gewist: ${n}`);
+    do {
+      purgeAgain = false;
+      const ids = new Set(db.getWarnedUsers().map((u) => u.userId));
+      const warnRoleIds = Object.values(config.warnRoleIds || {}).filter(Boolean);
+      for (const rid of warnRoleIds) for (const m of guild.roles.cache.get(rid)?.members?.values() || []) ids.add(m.id);
+      for (const userId of ids) {
+        const last = Math.max(0, ...db.getWarns(userId).map((w) => Number(w.date) || 0));
+        const m = guild.members.cache.get(userId) || await guild.members.fetch(userId).catch(() => null);
+        let dismissed = false;
+        if (m) dismissed = isDismissedMember(m, last);
+        else { const d = db.getDismissal(userId); dismissed = !!d && Number(d.date) >= last; } // vertrokken na ontslag
+        if (!dismissed) continue;
+        const n = await clearWarnsOnDismissal(client, guild, userId, 'Ontslagen: warns gewist (opschoning)').catch((e) => { console.error('Warns wissen mislukt:', e.message); return 0; });
+        if (n) console.log(`🧹 Warns van ontslagen lid ${userId} gewist: ${n}`);
         total += n;
       }
-    }
+    } while (purgeAgain);
     return total;
   } finally { purging = false; }
 }

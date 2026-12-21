@@ -1,7 +1,7 @@
 const { Events, ActivityType } = require('discord.js');
 const config = require('../config');
 const { register } = require('../loader');
-const { hasLevel, levelName, embed, E, sendToChannel, dm, canManageRole } = require('../utils');
+const { hasLevel, levelName, embed, E, sendToChannel, dm, canManageRole, isDismissedMember } = require('../utils');
 const { clearWarnsOnDismissal, purgeDismissedWarns } = require('../gangactions');
 const db = require('../db');
 const { updateBlacklistPanel, buildWelkom, updateAfwezigPanel, updatePortoPanel, scheduleLedenlijst, isLedenRole } = require('../panels');
@@ -65,14 +65,14 @@ on(client, Events.ClientReady, async (c) => {
     }
   };
   expireAbsent().then(syncAbsentRoles).catch((e) => console.error('Afwezig-rollen synchroniseren mislukt:', e.message));
-  setInterval(expireAbsent, 60 * 1000);
+  setInterval(expireAbsent, 30 * 1000);
 
   // Warns verlopen automatisch na de ingestelde termijn; rollen en het warn-overzicht worden direct gesynchroniseerd.
-  // Elke 2 minuten: warns van ontslagen leden (ook handmatig ontslagen) automatisch uit het overzicht halen
-  setInterval(() => purgeDismissedWarns(c, c.guilds.cache.get(config.guildId)).catch(() => {}), 2 * 60 * 1000);
+  // Elke 30 seconden: warns van ontslagen leden (ook handmatig ontslagen) automatisch uit het overzicht halen
+  setInterval(() => purgeDismissedWarns(c, c.guilds.cache.get(config.guildId)).catch(() => {}), 30 * 1000);
   const expireWarns = () => require('../modactions').expireWarns(c).catch((e) => console.error('Warns laten verlopen mislukt:', e.message));
   expireWarns();
-  setInterval(expireWarns, 30 * 1000);
+  setInterval(expireWarns, 10 * 1000);
 
   // Tijdelijke blacklists (/blacklist met duur) laten verlopen
   const expire = async () => {
@@ -90,8 +90,8 @@ on(client, Events.ClientReady, async (c) => {
     }
   };
   expire();
-  setInterval(expire, 15 * 1000); // elke 15s: verloopt een blacklist, dan direct bijwerken
-  setInterval(() => { if (db.getBlacklist().some((b) => b.until)) updateBlacklistPanel(c).catch(() => {}); }, 10 * 60 * 1000); // resterende tijd verversen
+  setInterval(expire, 5 * 1000); // elke 5s: verloopt een blacklist, dan direct bijwerken
+  setInterval(() => { if (db.getBlacklist().some((b) => b.until)) updateBlacklistPanel(c).catch(() => {}); }, 60 * 1000); // resterende tijd elke minuut verversen
 
   // Ledenlijst/status meteen bijwerken bij opstarten (rollen kunnen veranderd zijn terwijl de bot uit stond) + vangnet elke 15 min
   const guild = c.guilds.cache.get(config.guildId);
@@ -149,16 +149,21 @@ on(client, Events.GuildMemberRemove, (member) => {
   scheduleLedenlijst(client, member.guild);
 });
 
-// Handmatig ontslagen (gangrollen weggehaald of Ontslagen-rol gegeven, zonder /ontslagen): warns direct uit het warn-overzicht halen.
+// Ontslagen (via /ontslagen, automatische kick, of handmatig: gangrollen weg / Ontslagen-rol erbij): warns EN Warn-rollen direct weg
+// en het warn-overzicht bijwerken. Werkt op de NIEUWE rollen van het lid (niet afhankelijk van de oude), dus ook als de oude gegevens ontbreken.
 // Kleine vertraging zodat /ontslagen en de automatische kick eerst hun eigen melding (met aantal gewiste warns) kunnen doen.
+const dismissTimers = new Map();
 on(client, Events.GuildMemberUpdate, (oldM, newM) => {
-  if (newM.guild.id !== config.guildId || oldM.partial) return;
-  const gangIds = [config.gangRoleId, ...config.ranks.map((r) => r.id), ...(config.extraRanks || []).map((r) => r.id)].filter(Boolean);
-  const had = gangIds.some((id) => oldM.roles.cache.has(id));
-  const has = gangIds.some((id) => newM.roles.cache.has(id));
-  const gotOntslagen = !!config.ontslagenRoleId && !oldM.roles.cache.has(config.ontslagenRoleId) && newM.roles.cache.has(config.ontslagenRoleId);
-  if (!(had && !has) && !gotOntslagen) return;
-  setTimeout(() => clearWarnsOnDismissal(client, newM.guild, newM.id, 'Gangrollen weg / Ontslagen-rol: warns gewist').catch((e) => console.error('Warns wissen na rolwijziging mislukt:', e.message)), 5000);
+  if (newM.guild.id !== config.guildId) return;
+  const warnRoleIds = Object.values(config.warnRoleIds || {}).filter(Boolean);
+  const last = Math.max(0, ...db.getWarns(newM.id).map((w) => Number(w.date) || 0));
+  if (!isDismissedMember(newM, last)) return;
+  if (!db.getWarns(newM.id).length && !warnRoleIds.some((id) => newM.roles.cache.has(id))) return; // niets op te schonen
+  clearTimeout(dismissTimers.get(newM.id));
+  dismissTimers.set(newM.id, setTimeout(() => {
+    dismissTimers.delete(newM.id);
+    clearWarnsOnDismissal(client, newM.guild, newM.id, 'Ontslagen (rollen): warns en Warn-rollen gewist').catch((e) => console.error('Warns wissen na rolwijziging mislukt:', e.message));
+  }, 1200));
 });
 
 // Gangmember verlaat de Discord: automatisch een ontslagen-embed (reden: Discord verlaten)

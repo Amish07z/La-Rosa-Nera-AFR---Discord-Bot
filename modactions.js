@@ -14,8 +14,9 @@ async function syncWarnRoles(guild, userId, { onlyAdd = false, reason = 'Warn-ro
   const member = guild.members.cache.get(userId) || await guild.members.fetch(userId).catch(() => null);
   if (!member) return { ok: true, absent: true }; // niet (meer) in de server: niets te doen
   // Ontslagen leden krijgen nooit Warn-rollen (en raken ze kwijt): hun warns horen niet meer in het overzicht
-  const have = new Set(isDismissedMember(member) ? [] : db.getWarns(userId).map((w) => w.nummer));
-  let ok = true;
+  const dismissed = isDismissedMember(member, Math.max(0, ...db.getWarns(userId).map((w) => Number(w.date) || 0)));
+  const have = new Set(dismissed ? [] : db.getWarns(userId).map((w) => w.nummer));
+  let ok = true, changed = false;
   for (const [n, roleId] of Object.entries(map)) {
     if (!roleId) continue;
     const role = guild.roles.cache.get(roleId) || await guild.roles.fetch(roleId).catch(() => null);
@@ -23,11 +24,11 @@ async function syncWarnRoles(guild, userId, { onlyAdd = false, reason = 'Warn-ro
     const want = have.has(Number(n));
     const has = member.roles.cache.has(roleId);
     try {
-      if (want && !has) await member.roles.add(role, reason);
-      else if (!want && has && !onlyAdd) await member.roles.remove(role, reason);
+      if (want && !has) { await member.roles.add(role, reason); changed = true; }
+      else if (!want && has && !onlyAdd) { await member.roles.remove(role, reason); changed = true; }
     } catch { ok = false; }
   }
-  return { ok };
+  return { ok, changed, dismissed };
 }
 const ROLE_NOTE = '\n⚠️ *De Warn-rol kon niet worden bijgewerkt (zet de bot-rol boven de Warn 1/2-rollen en geef hem *Rollen beheren*).*';
 const lowestFreeWarn = (userId) => { const used = new Set(db.getWarns(userId).map((w) => w.nummer)); for (let n = 1; n <= config.maxWarns; n++) if (!used.has(n)) return n; return null; };

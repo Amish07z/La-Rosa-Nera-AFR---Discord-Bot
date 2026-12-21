@@ -3,22 +3,25 @@ const config = require('../config');
 const db = require('../db');
 const { sendUnbanDm } = require('../notify');
 const { appealLine, E, embed, logAction, dm, outranks, addZicht, addZichtPrive, vis, getBans, invalidateBans, idFromInput } = require('../utils');
+const { refreshAll } = require('../refreshall');
 const { refreshLedenlijst, postOverzicht, postRegels, postGangregels, updateStatusPanel } = require('../panels');
 
 const commands = [];
 
-// ---------- /refresh (ledenlijst bijwerken) ----------
+// ---------- /refresh (ALLE embeds bijwerken, standaard) ----------
 commands.push({
   level: 'management',
-  data: new SlashCommandBuilder().setName('refresh').setDescription('Refresh de gang ledenlijst'),
+  data: new SlashCommandBuilder().setName('refresh').setDescription('Werk ALLE embeds direct bij (ledenlijst, warns, blacklist, afwezig, porto, status, ...)'),
   async execute(i, client) {
     await i.deferReply({ flags: E });
+    const t0 = Date.now();
     try {
-      const res = await refreshLedenlijst(client, i.guild, i.channel);
-      if (!res) return i.editReply('⚠️ Geen kanaal gevonden voor de ledenlijst. Zet `channels.ledenlijst` in config.js.');
-      return i.editReply(res.created ? `✅ Ledenlijst geplaatst in <#${res.msg.channelId}>.` : '✅ Ledenlijst bijgewerkt.');
+      const res = await refreshAll(client, i.guild, i.channel);
+      const lines = res.map((r) => `${r.status === 'ok' ? '✅' : r.status === 'skip' ? '➖' : '⚠️'} **${r.naam}**${r.status === 'ok' ? ` • ${r.ms} ms${r.note ? ` • ${r.note}` : ''}` : r.status === 'skip' ? ` • overgeslagen (${r.note})` : ` • ${r.note}`}`);
+      const fouten = res.filter((r) => r.status === 'fout').length;
+      return i.editReply({ embeds: [embed(fouten ? '⚠️ Refresh klaar (met fouten)' : '🔄 Alles bijgewerkt', `${lines.join('\n')}\n\n⏱️ Totaal **${Date.now() - t0} ms**`, fouten ? config.darkColor : config.logColor)] });
     } catch (err) {
-      return i.editReply(`⚠️ Ledenlijst bijwerken mislukt: ${err.message}`);
+      return i.editReply(`⚠️ Refresh mislukt: ${err.message}`);
     }
   },
 });

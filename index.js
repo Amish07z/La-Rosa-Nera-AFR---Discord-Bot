@@ -35,6 +35,7 @@ require('./leadpoll').init(client); // kader-stemmingen (/poll): terugplaatsen b
 require('./permfix').init(client); // zorgt dat iedereen overal bot-commands mag gebruiken
 
 require('./events/core').init(client);
+require('./refreshall').init(client); // verwijderd paneel-bericht? Komt direct terug
 require('./autopanels').init(client); // plaatst/herstelt automatisch alle vaste embeds (regels, tickets, commands, status, ...)
 require('./changelog').init(client); // plaatst nieuwe changelog-entries automatisch in het changelog-kanaal
 

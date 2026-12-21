@@ -12,14 +12,24 @@ async function getChannel(client, id) {
 
 // Bewerkt het bestaande bericht van dit paneel, of plaatst het voor het eerst.
 // want = kanaal uit config (leeg = maakt niet uit), fallback = kanaal om in te plaatsen als er geen config-kanaal is.
-async function upsertPanel(client, key, { want = null, fallback = null, adopt = null }, payload) {
+// Onthoudt wat er het laatst naar elk paneel is gestuurd (zonder tijdstempels): ongewijzigde inhoud wordt niet opnieuw bewerkt (sneller, geen
+// onnodige "(bewerkt)" en minder rate limits). /refresh en een verwijderd bericht legen deze cache, zodat alles echt opnieuw wordt gezet.
+const sentHash = new Map();
+const hashPayload = (payload) => require('crypto').createHash('sha1').update(JSON.stringify(payload, (k, v) => (k === 'timestamp' ? undefined : (v && typeof v.toJSON === 'function' ? v.toJSON() : v)))).digest('hex');
+const invalidatePanelCache = (key = null) => (key ? sentHash.delete(key) : sentHash.clear());
+
+// Per paneel altijd 1 update tegelijk (anders kunnen twee snelle updates 2 berichten plaatsen)
+function upsertPanel(client, key, opts, payload) { return serial(`panel:${key}`, () => upsertPanelNow(client, key, opts, payload)); }
+async function upsertPanelNow(client, key, { want = null, fallback = null, adopt = null }, payload) {
   const ref = db.data.panels[key];
+  const hash = hashPayload(payload);
   if (ref && (!want || want.id === ref.channelId)) {
     const ch = await getChannel(client, ref.channelId);
-    // force: true = altijd vers bij Discord ophalen (de cache kan een al verwijderd bericht nog bevatten)
-    const msg = ch ? await ch.messages.fetch({ message: ref.messageId, force: true }).catch(() => null) : null;
-    if (msg) {
-      try { await msg.edit(payload); return { msg, created: false }; } catch { /* bericht is weg: plaats hieronder opnieuw */ }
+    if (ch && sentHash.get(key) === hash && sentHash.get(`${key}:msg`) === ref.messageId) return { msg: { id: ref.messageId, channelId: ref.channelId }, created: false, unchanged: true };
+    // Direct bewerken (1 API-call, geen eerst ophalen). Bestaat het bericht niet meer, dan vangt de code hieronder dat op.
+    if (ch?.messages) {
+      const msg = await ch.messages.edit(ref.messageId, payload).catch(() => null);
+      if (msg) { sentHash.set(key, hash); sentHash.set(`${key}:msg`, msg.id); return { msg, created: false }; }
     }
   }
   const target = want || fallback;
@@ -29,12 +39,13 @@ async function upsertPanel(client, key, { want = null, fallback = null, adopt = 
     const recent = await target.messages.fetch({ limit: 50 }).catch(() => null);
     const old = recent?.find((m) => m.author.id === client.user.id && adopt(m));
     if (old) {
-      try { await old.edit(payload); db.setPanel(key, { channelId: target.id, messageId: old.id }); return { msg: old, created: false }; }
+      try { await old.edit(payload); db.setPanel(key, { channelId: target.id, messageId: old.id }); sentHash.set(key, hash); sentHash.set(`${key}:msg`, old.id); return { msg: old, created: false }; }
       catch { /* plaats hieronder een nieuw paneel als het oude niet bewerkbaar is */ }
     }
   }
   const msg = await target.send(payload);
   db.setPanel(key, { channelId: target.id, messageId: msg.id });
+  sentHash.set(key, hash); sentHash.set(`${key}:msg`, msg.id);
   return { msg, created: true };
 }
 
@@ -213,24 +224,27 @@ function updateBlacklistPanel(client, fallback = null) {
 // ================= WARN-OVERZICHT (1 embed, wordt bijgewerkt) =================
 async function buildWarns(client) {
   let users = db.getWarnedUsers().map((u) => ({ ...u, warns: db.getWarns(u.userId) })).filter((u) => u.warns.length);
-  // Ontslagen leden horen nooit in het overzicht: direct verbergen en op de achtergrond definitief opschonen
+  // Ontslagen leden horen nooit in het overzicht: direct verbergen en op de achtergrond definitief opschonen (warns + Warn-rollen)
   const guild = client.guilds.cache.get(config.guildId);
   if (guild) {
+    await ensureMembers(guild).catch(() => {});
     const keep = [];
     for (const u of users) {
-      const m = guild.members.cache.get(u.userId) || await guild.members.fetch(u.userId).catch(() => null);
-      let weg = false;
-      if (m) weg = require('./utils').isDismissedMember(m);
-      else { const d = db.getDismissal(u.userId); weg = !!d && Number(d.date) >= Math.max(0, ...u.warns.map((w) => Number(w.date) || 0)); } // vertrokken na ontslag
+      const last = Math.max(0, ...u.warns.map((w) => Number(w.date) || 0));
+      const m = guild.members.cache.get(u.userId);
+      let weg;
+      if (m) weg = require('./utils').isDismissedMember(m, last);
+      else { const d = db.getDismissal(u.userId); weg = !!d && Number(d.date) >= last; } // vertrokken na ontslag
       if (!weg) keep.push(u);
     }
-    if (keep.length !== users.length) setImmediate(() => require('./gangactions').purgeDismissedWarns(client, guild).catch(() => {}));
+    if (keep.length !== users.length) setTimeout(() => require('./gangactions').purgeDismissedWarns(client, guild).catch(() => {}), 1200);
     users = keep;
   }
   users.sort((a, b) => a.warns[0].date - b.warns[0].date);
+  const names = await Promise.all(users.map((u) => u.tag || client.users.fetch(u.userId).then((x) => x.username).catch(() => null) || u.userId));
   const blocks = [];
-  for (const u of users) {
-    const name = u.tag || (await client.users.fetch(u.userId).then((x) => x.username).catch(() => null)) || u.userId;
+  for (const [n, u] of users.entries()) {
+    const name = names[n];
     const lines = u.warns.map((w) => `➤ **Warn ${w.nummer}** • <t:${Math.floor(w.date / 1000)}:d> • door <@${w.modId}>\n⠀⠀Reden: ${clip(w.reason, 150)}`);
     blocks.push(`⚠️ **${name}** (<@${u.userId}>) • **${u.warns.length}/${config.maxWarns} warns**\n${lines.join('\n')}`);
   }
@@ -301,7 +315,8 @@ async function updateAfwezigPanel(client, fallback = null) {
       await oc?.messages?.delete(oldRef.messageId).catch(() => {});
     }
     // Oude losse meldingen van de bot (🏖️ Afwezigheidsmelding / ✅ Weer aanwezig) uit het kanaal halen
-    const recent = await res.msg.channel.messages.fetch({ limit: 100 }).catch(() => null);
+    const chan = res.unchanged ? null : await getChannel(client, res.msg.channelId);
+    const recent = chan ? await chan.messages.fetch({ limit: 100 }).catch(() => null) : null;
     const stray = recent?.filter((m) => m.id !== res.msg.id && m.author.id === client.user.id && m.embeds.some((e) => /Afwezigheidsmelding|Weer aanwezig/i.test(e.title || '')));
     for (const m of stray?.values() || []) await m.delete().catch(() => {});
   }
@@ -374,7 +389,7 @@ function buildWelkom(member) {
 // ================= COMMANDS OVERZICHT =================
 const OVERZICHT = [
   ['🛠️ Algemeen & Beheer', [
-    ['/refresh', 'Plaats de ledenlijst één keer (daarna werkt hij zichzelf live bij)'],
+    ['/refresh', 'Werk ALLE embeds direct bij (ledenlijst, warns, blacklist, afwezig, porto, status, regels, polls, ...)'],
     ['/afwezig <reden> <van> <tot>', 'Meld je afwezigheid (of gebruik het menu in het afwezig-kanaal)'],
     ['/aanwezig', 'Meld je weer aanwezig (Actief-rol terug, Non-actief-rol weg)'],
     ['/memberinfo [user]', 'Bekijk gang-profiel of algemene info over een lid'],
@@ -538,13 +553,18 @@ async function refreshLedenlijst(client, guild, fallback = null) {
 }
 // Na aannemen/ontslaan/promo/demote: lijst bijwerken (kleine vertraging zodat Discord de rollen heeft doorgevoerd)
 let ledenTimer = null;
-function scheduleLedenlijst(client, guild, delay = 700) {
-  clearTimeout(ledenTimer); // meerdere wijzigingen vlak na elkaar = 1 update
+let ledenFirstAt = 0;
+function scheduleLedenlijst(client, guild, delay = 250) {
+  // Meerdere wijzigingen vlak na elkaar = 1 update, maar nooit langer dan 1,5s wachten (realtime)
+  clearTimeout(ledenTimer);
+  if (!ledenFirstAt) ledenFirstAt = Date.now();
+  const wait = Math.max(0, Math.min(delay, ledenFirstAt + 1500 - Date.now()));
   ledenTimer = setTimeout(() => {
+    ledenFirstAt = 0;
     if (db.data.panels.ledenlijst || config.channels.ledenlijst) refreshLedenlijst(client, guild).catch(() => {});
     if (db.data.panels.status) updateStatusPanel(client, guild).catch(() => {}); // status alleen bijwerken als hij al geplaatst is
     if (config.channels.leadChat) updateMaxPanel(client, guild).catch(() => {}); // max-waarschuwing in lead-chat (plaatst zichzelf ook opnieuw als hij is verwijderd)
-  }, delay);
+  }, wait);
 }
 // Rollen die de ledenlijst beinvloeden (gangrol + alle rangen)
 const isLedenRole = (id) => id === config.gangRoleId || id === config.leadRoleId || (config.kaderRoleIds || []).includes(id) || config.ranks.some((r) => r.id === id) || (config.extraRanks || []).some((r) => r.id === id);
@@ -552,6 +572,6 @@ const isLedenRole = (id) => id === config.gangRoleId || id === config.leadRoleId
 module.exports = {
   upsertPanel, getChannel,
   buildPorto, updatePortoPanel, buildRegels, postRegels, buildOverzicht, postOverzicht,
-  gangCount, buildLedenlijst, refreshLedenlijst, scheduleLedenlijst,
+  ensureMembers, invalidatePanelCache, gangCount, buildLedenlijst, refreshLedenlijst, scheduleLedenlijst,
   isLedenRole, buildGangregels, postGangregels, buildStatus, updateStatusPanel, buildMaxPanel, updateMaxPanel, buildBlacklist, updateBlacklistPanel, buildWarns, updateWarnPanel, buildWelkom, buildAfwezig, afwezigComponents, portoComponents, updateAfwezigPanel,
 };

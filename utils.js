@@ -31,15 +31,24 @@ function hasLevel(member, level) {
   return false;
 }
 
-// Is dit lid ontslagen? = heeft de Ontslagen ganglid-rol (op ID, of een rol met "ontslagen" in de naam) en geen gangrang.
-// Zo blijft de herkenning werken als het rol-ID in config.js niet (meer) klopt, en telt een heraangenomen lid met een restje van de rol niet mee.
-function isDismissedMember(member) {
+// Is dit lid ontslagen? Herkend op:
+//  1. de Ontslagen ganglid-rol (op ID, of een rol met "ontslagen" in de naam). Alleen een lid dat daarna aantoonbaar is heraangenomen
+//     (rang-rol + aangenomen-registratie nieuwer dan het ontslag) telt niet mee, zodat een restje van de rol niemand blokkeert.
+//  2. de ontslaghistorie: er is een ontslag geregistreerd, het lid is daarna niet heraangenomen, heeft geen gang-/rang-/leidingrol meer
+//     en het ontslag is niet ouder dan zijn laatste warn (lastWarnAt, optioneel).
+function isDismissedMember(member, lastWarnAt = 0) {
   const roles = member?.roles?.cache;
   if (!roles) return false;
-  const hasRole = (config.ontslagenRoleId && roles.has(config.ontslagenRoleId)) || roles.some((r) => /ontslagen/i.test(r?.name || ''));
-  if (!hasRole) return false;
+  const db = require('./db');
+  const d = db.getDismissal(member.id);
+  const h = db.getHired(member.id);
+  const rehired = !!h && (!d || Number(h.date) > Number(d.date));
   const rankIds = [...config.ranks, ...(config.extraRanks || [])].map((r) => r.id);
-  return !rankIds.some((id) => roles.has(id));
+  const hasRank = rankIds.some((id) => roles.has(id));
+  const hasRole = (config.ontslagenRoleId && roles.has(config.ontslagenRoleId)) || roles.some((r) => /ontslagen/i.test(r?.name || ''));
+  if (hasRole) return !(hasRank && rehired);
+  if (d && !rehired && !hasRank && !roles.has(config.gangRoleId) && !roles.has(config.leadRoleId)) return Number(d.date) >= Number(lastWarnAt || 0);
+  return false;
 }
 
 function embed(title, description, color = config.color) {
