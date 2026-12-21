@@ -29,6 +29,8 @@ module.exports = {
     '1318654897654333550', // *
     '1462446053629628550', // +++
   ],
+  // Wie mag /wapendeal invullen en alles inzien? Zet hier je Discord-ID ('123...'). Leeg = het hele kader.
+  wapendealBeheerderIds: [],
   serverName: '𝓛𝓪 𝓡𝓸𝓼𝓪 𝓝𝓮𝓻𝓪 | 𝓐𝓕𝓡',
   // Backup-/bezwaarserver (optioneel). De bot moet in die server zitten. Discord laat bots alleen DM'en naar mensen met wie ze minstens één
   // server delen; wie hier lid van blijft, krijgt ook na een ban/kick/unban nog DM's. Plak hier een permanente uitnodigingslink.
