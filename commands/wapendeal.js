@@ -68,6 +68,33 @@ function verdeel(deal) {
   return { leden, totaal, uit };
 }
 
+// ---- Vaste berichten in het wapendeal-kanaal ----
+const KANAAL = config.channels?.wapendeals || '1584573725918109746';
+const kanaal = (client) => client.channels.fetch(KANAAL).catch(() => null);
+
+function bordEmbed(deal) {
+  const leden = [...new Set(deal.regels.map((r) => r.userId))].map((id) => ({ id, regels: deal.regels.filter((r) => r.userId === id) })).sort((a, b) => inleg(b.regels) - inleg(a.regels));
+  const totaal = inleg(deal.regels);
+  const gaf = leden.filter((l) => inleg(l.regels)).map((l) => `<@${l.id}> · **${geld(inleg(l.regels))}** (${proc(inleg(l.regels) / totaal)})`);
+  const krijgen = leden.filter((l) => l.regels.some((r) => r.item)).map((l) => `<@${l.id}> → ${krijgt(l.regels)}${l.regels.every((r) => r.geleverd) ? ' ✅' : ''}`);
+  let tekst = ['**💰 Gegeven**', ...(gaf.length ? gaf : ['Nog niets']), '', '**🔫 Krijgt**', ...(krijgen.length ? krijgen : ['Nog niet verdeeld'])].join('\n');
+  if (tekst.length > 3900) tekst = `${tekst.slice(0, 3900)}\n… zie /wapendeal overzicht`;
+  return embed(`📋 Overzicht · ${deal.naam}${deal.open ? '' : ' (gesloten)'}`, `${tekst}\n\n**Totaal: ${geld(totaal)}**`);
+}
+
+// Zet het overzicht opnieuw onderaan het kanaal (oude weg). Na elkaar, zodat er nooit twee komen.
+let wachtrij = Promise.resolve();
+function werkBordBij(client, deal) {
+  wachtrij = wachtrij.then(async () => {
+    const ch = await kanaal(client);
+    if (!ch) return console.error('Wapendeal-kanaal niet gevonden:', KANAAL);
+    const nieuw = await ch.send({ embeds: [bordEmbed(deal)], allowedMentions: { parse: [] } });
+    if (deal.bordId) await ch.messages.delete(deal.bordId).catch(() => {});
+    deal.bordId = nieuw.id; db.save();
+  }).catch((e) => console.error('Wapendeal-overzicht plaatsen mislukt:', e.message));
+  return wachtrij;
+}
+
 // Lange lijsten over meerdere berichten verdelen (Discord-limiet per embed)
 async function stuur(i, titel, blokken) {
   const paginas = [''];
@@ -107,9 +134,10 @@ const data = new SlashCommandBuilder().setName('wapendeal').setDescription('Wape
     .addUserOption((o) => o.setName('lid').setDescription('Wie').setRequired(true))
     .addIntegerOption(dealOptie))
   .addSubcommand((s) => s.setName('sluiten').setDescription('Sluit de open deal (blijft terug te zoeken)'))
+  .addSubcommand((s) => s.setName('bord').setDescription('Plaats het overzicht opnieuw in het wapendeal-kanaal'))
   .addSubcommand((s) => s.setName('lijst').setDescription('Alle deals met hun nummer'));
 
-async function execute(i) {
+async function execute(i, client) {
   const sub = i.options.getSubcommand();
   const baas = isBeheerder(i.member);
   const user = i.options.getUser('lid');
@@ -121,7 +149,8 @@ async function execute(i) {
     if (open) return fout(i, `Deal #${open.id} **${open.naam}** staat nog open. Sluit die eerst.`);
     const d = { id: s.nextId++, naam: norm(i.options.getString('naam')), open: true, date: Date.now(), nextNr: 1, regels: [] };
     s.deals.push(d); db.save();
-    return i.reply({ content: `✅ Deal #${d.id} **${d.naam}** gestart.`, flags: E });
+    await i.reply({ content: `✅ Deal #${d.id} **${d.naam}** gestart.`, flags: E });
+    return werkBordBij(client, d);
   }
   if (sub === 'lijst') {
     if (!s.deals.length) return fout(i, 'Er zijn nog geen deals.');
@@ -129,7 +158,7 @@ async function execute(i) {
   }
 
   const nr = i.options.getInteger('deal');
-  const deal = nr ? s.deals.find((d) => d.id === nr) : open || (['lid', 'overzicht', 'geleverd', 'aandelen'].includes(sub) ? s.deals.at(-1) : null);
+  const deal = nr ? s.deals.find((d) => d.id === nr) : open || (['lid', 'overzicht', 'geleverd', 'aandelen', 'bord'].includes(sub) ? s.deals.at(-1) : null);
   if (!deal) return fout(i, nr ? `Deal #${nr} bestaat niet.` : 'Er is geen open deal. Start er een met `/wapendeal start`.');
   const titel = `🔫 Deal #${deal.id} · ${deal.naam}${deal.open ? '' : ' (gesloten)'}`;
 
@@ -142,7 +171,18 @@ async function execute(i) {
     const r = { nr: deal.nextNr++, userId: user.id, bedrag, item, aantal: item ? aantal || 1 : 0, notitie: norm(i.options.getString('notitie') || ''), date: Date.now(), door: i.user.id, geleverd: false };
     deal.regels.push(r); db.save();
     const eigen = deal.regels.filter((x) => x.userId === user.id);
-    return i.reply({ embeds: [embed(titel, `Genoteerd voor ${user}:\n${regelTekst(r)}\n\n**Totaal ingelegd:** ${geld(inleg(eigen))}\n**Krijgt:** ${krijgt(eigen)}`)], flags: E });
+    const bericht = embed(titel, `Genoteerd voor ${user}:\n${regelTekst(r)}\n\n**Totaal ingelegd:** ${geld(inleg(eigen))}\n**Krijgt:** ${krijgt(eigen)}`);
+    await i.deferReply({ flags: E });
+    const ch = await kanaal(client);
+    const msg = ch ? await ch.send({ embeds: [bericht], allowedMentions: { parse: [] } }).catch(() => null) : null;
+    if (!msg) return i.editReply({ content: '⚠️ Wel opgeslagen, maar ik kan niet in het wapendeal-kanaal posten. Geef de bot daar Berichten versturen en Links insluiten.' });
+    r.msgId = msg.id; db.save();
+    await i.editReply({ content: `✅ Genoteerd in <#${KANAAL}>.` });
+    return werkBordBij(client, deal);
+  }
+  if (sub === 'bord') {
+    await i.reply({ content: `✅ Overzicht geplaatst in <#${KANAAL}>.`, flags: E });
+    return werkBordBij(client, deal);
   }
   if (sub === 'ontvangen') {
     const item = norm(i.options.getString('item'));
@@ -162,6 +202,7 @@ async function execute(i) {
       deal.regels = deal.regels.filter((r) => !r.auto);
       for (const u of uit) deal.regels.push({ ...u, nr: deal.nextNr++, bedrag: 0, notitie: 'verdeling', date: Date.now(), door: i.user.id, geleverd: false, auto: true });
       db.save();
+      werkBordBij(client, deal);
     }
     const regels = leden.map((l) => {
       const eigen = uit.filter((u) => u.userId === l.id);
@@ -207,16 +248,20 @@ async function execute(i) {
     const idx = deal.regels.findIndex((r) => r.nr === n);
     if (idx === -1) return fout(i, `Regel #${n} staat niet in de open deal.`);
     const [r] = deal.regels.splice(idx, 1); db.save();
+    if (r.msgId) kanaal(client).then((ch) => ch?.messages.delete(r.msgId)).catch(() => {});
+    werkBordBij(client, deal);
     return i.reply({ content: `✅ Verwijderd van <@${r.userId}>: ${regelTekst(r)}`, flags: E });
   }
   if (sub === 'geleverd') {
     const eigen = deal.regels.filter((r) => r.userId === user.id);
     if (!eigen.length) return fout(i, `Niets genoteerd voor ${user} in deal #${deal.id}.`);
     eigen.forEach((r) => { r.geleverd = true; }); db.save();
+    werkBordBij(client, deal);
     return i.reply({ content: `✅ ${user} heeft ontvangen: ${krijgt(eigen)}.`, flags: E });
   }
   if (sub === 'sluiten') {
     deal.open = false; db.save();
+    werkBordBij(client, deal);
     return i.reply({ content: `✅ Deal #${deal.id} **${deal.naam}** gesloten. Terugzoeken: \`/wapendeal overzicht deal:${deal.id}\`.`, flags: E });
   }
 }
