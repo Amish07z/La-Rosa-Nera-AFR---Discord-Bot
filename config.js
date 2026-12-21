@@ -90,7 +90,7 @@ module.exports = {
   // Actief-rol: gaat weg bij /afwezig en komt terug bij /aanwezig
   actiefRoleId: '',  // Actief-rol (leeg = geen)
   // Non-actief-rol: komt automatisch bij /afwezig en gaat weg bij /aanwezig
-  nonActiefRoleId: '',  // Non-actief-rol (leeg = geen)
+  nonActiefRoleId: '1584540164754247680',  // Non-actief-rol: erbij zodra een afwezigheid is goedgekeurd, eraf zodra hij eindigt (verlopen, geannuleerd, ontslag)
 
   // ===== GANG RANGEN (laagste -> hoogste) =====
   gangRoleId: '1582126144566730904', // La Rosa Nera (algemene gangrol voor alle leden)

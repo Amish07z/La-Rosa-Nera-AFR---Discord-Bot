@@ -54,7 +54,17 @@ on(client, Events.ClientReady, async (c) => {
       await updateAfwezigPanel(c).catch((e) => console.error('Afwezig-overzicht bijwerken mislukt:', e.message));
     } finally { expiringAbsent = false; }
   };
-  expireAbsent();
+  // Goedgekeurde afwezigen horen de Non-actief-rol te hebben (ook als de bot offline was of de rol handmatig is weggehaald)
+  const syncAbsentRoles = async () => {
+    if (!config.nonActiefRoleId) return;
+    const g = c.guilds.cache.get(config.guildId);
+    if (!g) return;
+    for (const a of db.getAbsent().filter((x) => x.status !== 'pending')) {
+      const m = g.members.cache.get(a.userId) || await g.members.fetch(a.userId).catch(() => null);
+      if (m && !m.roles.cache.has(config.nonActiefRoleId)) await m.roles.add(config.nonActiefRoleId, 'Goedgekeurde afwezigheid: Non-actief-rol hersteld').catch(() => {});
+    }
+  };
+  expireAbsent().then(syncAbsentRoles).catch((e) => console.error('Afwezig-rollen synchroniseren mislukt:', e.message));
   setInterval(expireAbsent, 60 * 1000);
 
   // Warns verlopen automatisch na de ingestelde termijn; rollen en het warn-overzicht worden direct gesynchroniseerd.
