@@ -30,11 +30,32 @@ const krijgt = (regels) => totaalItems(regels).map((x) => `${x.aantal}x ${x.item
 
 const regelTekst = (r) => `\`#${r.nr}\` ${datum(r.date)} · ${r.bedrag ? geld(r.bedrag) : 'geen inleg'}${r.item ? ` → ${r.aantal}x ${r.item}` : ''}${r.notitie ? ` _(${r.notitie})_` : ''}${r.geleverd ? ' ✅' : ''}`;
 
+const proc = (x) => `${(x * 100).toLocaleString('nl-NL', { maximumFractionDigits: 1 })}%`;
+const waardeVan = (deal, item) => (deal.ontvangen || {})[item.toLowerCase()]?.waarde || 0;
+// Alle wapens hebben een waarde? Dan kan er op waarde verdeeld worden.
+const opWaarde = (deal) => Object.values(deal.ontvangen || {}).every((o) => o.waarde);
+
 // Verdeelt wat OWC gaf naar verhouding van de inleg, in hele stuks. Wie bij het ene wapen te weinig kreeg, krijgt eerder een restant.
 function verdeel(deal) {
   const leden = [...new Set(deal.regels.filter((r) => r.bedrag).map((r) => r.userId))].map((id) => ({ id, geld: inleg(deal.regels.filter((r) => r.userId === id)), tegoed: 0 }));
   const totaal = leden.reduce((t, l) => t + l.geld, 0);
   const uit = [];
+  if (opWaarde(deal)) {
+    const spullen = Object.values(deal.ontvangen).sort((a, b) => b.waarde - a.waarde);
+    const zelf = (o) => deal.regels.filter((r) => !r.auto && r.item.toLowerCase() === o.item.toLowerCase());
+    const pot = spullen.reduce((t, o) => t + o.aantal * o.waarde, 0);
+    for (const l of leden) l.nodig = (pot * l.geld) / totaal - spullen.reduce((t, o) => t + zelf(o).filter((r) => r.userId === l.id).reduce((a, r) => a + r.aantal, 0) * o.waarde, 0);
+    // Duurste eerst: elk stuk gaat naar wie op dat moment het meeste tegoed heeft
+    for (const o of spullen) {
+      const n = new Map();
+      for (let x = o.aantal - zelf(o).reduce((t, r) => t + r.aantal, 0); x > 0 && leden.length; x--) {
+        const l = leden.reduce((a, b) => (b.nodig > a.nodig ? b : a));
+        l.nodig -= o.waarde; n.set(l.id, (n.get(l.id) || 0) + 1);
+      }
+      for (const [userId, aantal] of n) uit.push({ userId, item: o.item, aantal });
+    }
+    return { leden, totaal, uit, pot };
+  }
   for (const o of Object.values(deal.ontvangen || {})) {
     const zelf = deal.regels.filter((r) => !r.auto && r.item.toLowerCase() === o.item.toLowerCase()).reduce((t, r) => t + r.aantal, 0);
     const over = Math.max(0, o.aantal - zelf);
@@ -71,7 +92,9 @@ const data = new SlashCommandBuilder().setName('wapendeal').setDescription('Wape
     .addStringOption((o) => o.setName('notitie').setDescription('Bijv. "zwart geld" of "rest volgt"').setMaxLength(100)))
   .addSubcommand((s) => s.setName('ontvangen').setDescription('Wat OWC geeft (of wat je verwacht)')
     .addStringOption((o) => o.setName('item').setDescription('Bijv. Pistol .50').setRequired(true).setAutocomplete(true).setMaxLength(50))
-    .addIntegerOption((o) => o.setName('aantal').setDescription('Totaal aantal stuks (0 = weghalen)').setRequired(true).setMinValue(0).setMaxValue(10000)))
+    .addIntegerOption((o) => o.setName('aantal').setDescription('Totaal aantal stuks (0 = weghalen)').setRequired(true).setMinValue(0).setMaxValue(10000))
+    .addIntegerOption((o) => o.setName('waarde').setDescription('Waarde per stuk in € (voor eerlijk verdelen)').setMinValue(1)))
+  .addSubcommand((s) => s.setName('aandelen').setDescription('Ieders inleg en percentage van het totaal').addIntegerOption(dealOptie))
   .addSubcommand((s) => s.setName('verdeling').setDescription('Verdeel wat OWC gaf naar verhouding van de inleg')
     .addBooleanOption((o) => o.setName('vastleggen').setDescription('Leeg = alleen een voorstel bekijken')))
   .addSubcommand((s) => s.setName('lid').setDescription('Wat heeft een lid ingelegd en wat krijgt hij?')
@@ -106,7 +129,7 @@ async function execute(i) {
   }
 
   const nr = i.options.getInteger('deal');
-  const deal = nr ? s.deals.find((d) => d.id === nr) : open || (['lid', 'overzicht', 'geleverd'].includes(sub) ? s.deals.at(-1) : null);
+  const deal = nr ? s.deals.find((d) => d.id === nr) : open || (['lid', 'overzicht', 'geleverd', 'aandelen'].includes(sub) ? s.deals.at(-1) : null);
   if (!deal) return fout(i, nr ? `Deal #${nr} bestaat niet.` : 'Er is geen open deal. Start er een met `/wapendeal start`.');
   const titel = `🔫 Deal #${deal.id} · ${deal.naam}${deal.open ? '' : ' (gesloten)'}`;
 
@@ -125,13 +148,13 @@ async function execute(i) {
     const item = norm(i.options.getString('item'));
     const n = i.options.getInteger('aantal');
     deal.ontvangen ||= {};
-    if (n) deal.ontvangen[item.toLowerCase()] = { item, aantal: n }; else delete deal.ontvangen[item.toLowerCase()];
+    if (n) deal.ontvangen[item.toLowerCase()] = { item, aantal: n, waarde: i.options.getInteger('waarde') || waardeVan(deal, item) }; else delete deal.ontvangen[item.toLowerCase()];
     db.save();
-    return i.reply({ embeds: [embed(titel, `**Van OWC:**\n${Object.values(deal.ontvangen).map((o) => `• ${o.aantal}x ${o.item}`).join('\n') || 'niets'}\n\nBekijk de verdeling met \`/wapendeal verdeling\`.`)], flags: E });
+    return i.reply({ embeds: [embed(titel, `**Van OWC:**\n${Object.values(deal.ontvangen).map((o) => `• ${o.aantal}x ${o.item}${o.waarde ? ` (${geld(o.waarde)} per stuk)` : ''}`).join('\n') || 'niets'}\n\nBekijk de verdeling met \`/wapendeal verdeling\`.`)], flags: E });
   }
   if (sub === 'verdeling') {
     if (!Object.keys(deal.ontvangen || {}).length) return fout(i, 'Vul eerst met `/wapendeal ontvangen` in wat OWC geeft.');
-    const { leden, totaal, uit } = verdeel(deal);
+    const { leden, totaal, uit, pot } = verdeel(deal);
     if (!totaal) return fout(i, 'Er is nog geen inleg genoteerd.');
     const vast = i.options.getBoolean('vastleggen');
     if (vast) {
@@ -140,7 +163,25 @@ async function execute(i) {
       for (const u of uit) deal.regels.push({ ...u, nr: deal.nextNr++, bedrag: 0, notitie: 'verdeling', date: Date.now(), door: i.user.id, geleverd: false, auto: true });
       db.save();
     }
-    return stuur(i, `${titel} · ${vast ? 'verdeling vastgelegd' : 'voorstel'}`, leden.map((l) => `<@${l.id}> · ${geld(l.geld)} (${Math.round((l.geld / totaal) * 100)}%) → ${uit.filter((u) => u.userId === l.id).map((u) => `${u.aantal}x ${u.item}`).join(', ') || 'geen heel stuk'}`));
+    const regels = leden.map((l) => {
+      const eigen = uit.filter((u) => u.userId === l.id);
+      let t = `<@${l.id}> · ${geld(l.geld)} (${proc(l.geld / totaal)}) → ${eigen.map((u) => `${u.aantal}x ${u.item}`).join(', ') || 'geen heel stuk'}`;
+      if (pot) {
+        const recht = Math.round((pot * l.geld) / totaal);
+        const krijg = recht - Math.round(l.nodig);
+        const verschil = krijg - recht;
+        t += `\n└ recht op ${geld(recht)}, krijgt ${geld(krijg)}${verschil ? ` (${geld(Math.abs(verschil))} te ${verschil > 0 ? 'veel' : 'weinig'})` : ''}`;
+      }
+      return t;
+    });
+    regels.push(pot ? `\n**Totale waarde van OWC:** ${geld(pot)} · **totale inleg:** ${geld(totaal)}` : '\n_Verdeeld op aantallen. Vul bij elk wapen een `waarde` in om op waarde te verdelen._');
+    return stuur(i, `${titel} · ${vast ? 'verdeling vastgelegd' : 'voorstel'}`, regels);
+  }
+  if (sub === 'aandelen') {
+    const totaal = inleg(deal.regels);
+    if (!totaal) return fout(i, 'Er is nog geen inleg genoteerd.');
+    const lijst = [...new Set(deal.regels.filter((r) => r.bedrag).map((r) => r.userId))].map((id) => [id, inleg(deal.regels.filter((r) => r.userId === id))]).sort((a, b) => b[1] - a[1]);
+    return stuur(i, `${titel} · aandelen`, [...lijst.map(([id, g]) => `<@${id}> · ${geld(g)} · **${proc(g / totaal)}**`), `\n**Totaal ingelegd:** ${geld(totaal)}`]);
   }
   if (sub === 'lid') {
     const doel = user || i.user;
