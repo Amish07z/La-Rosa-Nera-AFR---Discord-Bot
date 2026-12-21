@@ -76,6 +76,17 @@ module.exports = {
   // Leeg laten = de bot zoekt een rol met de naam "Inwoner" (en anders is regels-accepteren uit).
   inwonerRoleId: '1582139275057823964', // Inwoner: krijgt iemand pas na het klikken op de knop in het regels-accepteren kanaal
 
+  // Afwezigheid-goedkeuring: leden ONDER Kader (dus zonder Kader-/management-rol) moeten hun afwezigheid laten goedkeuren.
+  // Wie een van deze rollen heeft (of management / de *-rol) kan elke afwezigheid goed- of afkeuren.
+  // Bij elke nieuwe aanvraag worden deze rollen getagd. Zet afwezigApproval op false om de goedkeuring uit te zetten.
+  afwezigApproval: true,
+  afwezigApproverRoleIds: [
+    '1582151632521658409', // Caporegime Jefe
+    '1582129158769872998', // Consigliere
+    '1582129114096074793', // Subjefe
+    '1582128984093884466', // El Jefe
+  ],
+
   // Actief-rol: gaat weg bij /afwezig en komt terug bij /aanwezig
   actiefRoleId: '',  // Actief-rol (leeg = geen)
   // Non-actief-rol: komt automatisch bij /afwezig en gaat weg bij /aanwezig

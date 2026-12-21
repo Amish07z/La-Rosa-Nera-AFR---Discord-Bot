@@ -67,6 +67,28 @@ async function clearWarnsOnDismissal(client, guild, userId, reason = 'Ontslagen 
   return removed.length;
 }
 
+// Opschoning: haalt de warns weg van iedereen die al ontslagen is, ook als dat handmatig (zonder /ontslagen) gebeurde:
+// - lid heeft de Ontslagen ganglid-rol, of
+// - lid zit niet meer in de server en zijn ontslag-registratie is nieuwer dan zijn laatste warn.
+// Wordt bij het opstarten en na elke rolwijziging aangeroepen. Geeft het aantal gewiste warns terug.
+async function purgeDismissedWarns(client, guild) {
+  if (!guild) return 0;
+  let total = 0;
+  for (const u of db.getWarnedUsers()) {
+    const m = guild.members.cache.get(u.userId) || await guild.members.fetch(u.userId).catch(() => null);
+    let dismissed = false;
+    if (m) dismissed = !!(config.ontslagenRoleId && m.roles.cache.has(config.ontslagenRoleId));
+    else {
+      const d = db.getDismissal(u.userId);
+      const last = Math.max(0, ...db.getWarns(u.userId).map((w) => Number(w.date) || 0));
+      dismissed = !!d && Number(d.date) >= last;
+    }
+    if (dismissed) total += await clearWarnsOnDismissal(client, guild, u.userId, 'Ontslagen: warns gewist (opschoning)').catch(() => 0);
+  }
+  if (total) console.log(`🧹 ${total} warn(s) van ontslagen leden uit het warn-overzicht gehaald.`);
+  return total;
+}
+
 // ---------- Automatisch uit de gang zetten (kick = ontslag) ----------
 async function autoDismiss(client, guild, member, cur, { reden, fallbackChannel, door = 'Automatisch (bot)', discordKick = config.autoWarn?.discordKick }) {
   const roles = config.dienstRoleIds.map((id) => role(guild, id)).filter((r) => r && member.roles.cache.has(r.id));
@@ -125,4 +147,4 @@ async function applyWarnConsequence(client, guild, member, { nummer, reden, modI
   return null;
 }
 
-module.exports = { applyWarnConsequence, autoDemote, autoDismiss, clearWarnsOnDismissal };
+module.exports = { applyWarnConsequence, autoDemote, autoDismiss, clearWarnsOnDismissal, purgeDismissedWarns };

@@ -37,7 +37,7 @@ async function buildMemberInfo(guild, user, m) {
     const rank = ri !== -1 ? config.ranks[ri] : null;
     const lead = !!config.leadRoleId && m.roles.cache.has(config.leadRoleId);
     const hired = db.getHired(user.id);
-    const abs = db.data.absent?.[user.id];
+    const abs = db.data.absent?.[user.id]?.status === 'pending' ? null : db.data.absent?.[user.id]; // aanvraag die nog op goedkeuring wacht telt nog niet als afwezig
     const absLog = (db.data.absences || []).filter((a) => a.userId === user.id);
     const nonActief = !!config.nonActiefRoleId && m.roles.cache.has(config.nonActiefRoleId);
 

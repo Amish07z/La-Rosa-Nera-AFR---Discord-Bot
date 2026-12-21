@@ -1,7 +1,7 @@
-const { SlashCommandBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder } = require('discord.js');
+const { SlashCommandBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const config = require('../config');
 const db = require('../db');
-const { E, embed, announce, dm, canManageRole, logAction, setGangNick, addZicht, addZichtPrive, vis, hasLevel } = require('../utils');
+const { E, embed, announce, dm, canManageRole, logAction, setGangNick, addZicht, addZichtPrive, vis, hasLevel, isFullAccess, sendToChannel } = require('../utils');
 const { clearWarnsOnDismissal } = require('../gangactions');
 const { updatePortoPanel, buildLedenlijst, refreshLedenlijst, scheduleLedenlijst, gangCount, updateAfwezigPanel, afwezigComponents } = require('../panels');
 
@@ -223,17 +223,114 @@ commands.push({
 });
 
 // Wisselt Actief <-> Non-actief. on = true: Actief erbij, Non-actief eraf (/aanwezig). on = false: andersom (/afwezig).
+// member = wie de rollen krijgt (standaard degene die de interactie doet; bij goedkeuring is dat de aanvrager).
 // true = gelukt of niets te doen.
-async function setActief(i, on, reason) {
+async function setActief(i, on, reason, member = i.member) {
   const get = (id) => (id ? i.guild.roles.cache.get(id) : null);
   const actief = get(config.actiefRoleId);
   const nonActief = get(config.nonActiefRoleId);
   const give = on ? actief : nonActief;
   const take = on ? nonActief : actief;
   let ok = true;
-  try { if (give && !i.member.roles.cache.has(give.id)) await i.member.roles.add(give, reason); } catch { ok = false; }
-  try { if (take && i.member.roles.cache.has(take.id)) await i.member.roles.remove(take, reason); } catch { ok = false; }
+  try { if (give && !member.roles.cache.has(give.id)) await member.roles.add(give, reason); } catch { ok = false; }
+  try { if (take && member.roles.cache.has(take.id)) await member.roles.remove(take, reason); } catch { ok = false; }
   return ok;
+}
+
+// ---------- Afwezigheid-goedkeuring ----------
+// Leden onder Kader (geen Kader-/management-/volledige-toegang-rol) moeten hun afwezigheid laten goedkeuren door Caporegime Jefe of hoger.
+// Tot die tijd staat de afwezigheid als "wacht op goedkeuring" in het overzicht en blijven de Actief/Non-actief-rollen ongemoeid.
+const needsApproval = (m) => config.afwezigApproval !== false && !hasLevel(m, 'lead');
+const canApproveAfw = (m) => isFullAccess(m) || [...(config.managementRoleIds || []), ...(config.afwezigApproverRoleIds || [])].some((id) => id && m.roles.cache.has(id));
+const afwKanaalKey = () => (config.channels.afwezig ? 'afwezig' : config.channels.afwezigOverzicht ? 'afwezigOverzicht' : 'logs');
+
+// Haalt het aanvraag-bericht weg (note = null) of vervangt het door een melding zonder knoppen
+async function clearRequestMsg(client, entry, note = null) {
+  const r = entry?.request;
+  if (!r) return;
+  const ch = client.channels.cache.get(r.channelId) || await client.channels.fetch(r.channelId).catch(() => null);
+  const msg = ch?.messages ? await ch.messages.fetch(r.messageId).catch(() => null) : null;
+  if (!msg) return;
+  if (note) await msg.edit({ content: null, embeds: [embed('🚫 Aanvraag ingetrokken', note, config.darkColor)], components: [], allowedMentions: { parse: [] } }).catch(() => {});
+  else await msg.delete().catch(() => {});
+}
+
+// Plaatst de aanvraag met knoppen en tagt de goedkeurders (Caporegime Jefe, Consigliere, Subjefe, El Jefe)
+async function postAfwezigRequest(client, user) {
+  const entry = db.data.absent[user.id];
+  if (!entry) return false;
+  const isEdit = !!entry.voorstel;
+  const v = entry.voorstel || entry;
+  await clearRequestMsg(client, entry); // eerdere aanvraag van dit lid vervangen
+  const roleIds = (config.afwezigApproverRoleIds || []).filter(Boolean);
+  let desc = `${user} (\`${user.username}\`) ${isEdit ? 'wil de afwezigheid **wijzigen**' : 'meldt zich **afwezig**'} en heeft goedkeuring nodig.\n\n📅 **Van:** ${v.van}  ➜  **Tot:** ${v.tot}\n📝 **Reden:** ${v.reden}`;
+  if (isEdit) desc += `\n\n*Huidige (goedgekeurde) afwezigheid:* ${entry.van} t/m ${entry.tot} (${entry.reden})`;
+  desc += '\n\n*Goedkeuren of afkeuren kan door Caporegime Jefe of hoger.*';
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId(`afw_ok:${user.id}`).setLabel('Goedkeuren').setEmoji('✅').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(`afw_no:${user.id}`).setLabel('Afkeuren').setEmoji('❌').setStyle(ButtonStyle.Danger),
+  );
+  const msg = await sendToChannel(client, afwKanaalKey(), {
+    content: roleIds.map((id) => `<@&${id}>`).join(' ') || undefined,
+    embeds: [embed(isEdit ? '✏️ Wijziging afwezigheid' : '🏖️ Afwezigheidsaanvraag', desc, config.darkColor)],
+    components: [row],
+    allowedMentions: { roles: roleIds },
+  });
+  if (!msg) return false;
+  db.setAbsent(user.id, { ...db.data.absent[user.id], request: { channelId: msg.channelId, messageId: msg.id } });
+  return true;
+}
+
+// Gedeelde afhandeling van een nieuwe/gewijzigde afwezigheid (slash-command én formulier onder het overzicht).
+// i moet al deferred zijn. edit = er is al een afwezigheid (aanpassen).
+async function submitAbsence(i, client, { reden, van, tot, edit }) {
+  const uid = i.user.id;
+  const cur = db.data.absent[uid];
+  const pv = parseNL(van), pt = parseNL(tot);
+  if (pv && pt && pt < pv) return deny(i, 'De einddatum ligt voor de startdatum.');
+  if (edit && !cur) return deny(i, 'Je staat niet meer afwezig gemeld.');
+  if (!edit && cur) return deny(i, 'Je staat al afwezig gemeld. Gebruik **Afwezigheid aanpassen**.');
+  const unchanged = (o) => o && reden === o.reden && van === o.van && tot === o.tot;
+
+  // ----- Geen goedkeuring nodig (Kader / management): direct actief zoals voorheen -----
+  if (!needsApproval(i.member)) {
+    if (edit) {
+      const origineel = cur.origineel || { reden: cur.reden, van: cur.van, tot: cur.tot };
+      if (unchanged(cur) && !cur.voorstel && cur.status !== 'pending') return i.editReply('Er is niets gewijzigd.');
+      await clearRequestMsg(client, cur, `${i.user} heeft de afwezigheid direct aangepast.`);
+      db.setAbsent(uid, { reden, van, tot, date: cur.date, tag: i.user.username, origineel, aangepast: Date.now() });
+    } else {
+      db.data.absences.push({ userId: uid, reden, van, tot, date: Date.now() });
+      db.setAbsent(uid, { reden, van, tot, date: Date.now(), tag: i.user.username, origineel: { reden, van, tot } });
+    }
+    const panelOk = await refreshAfwezig(client);
+    const roleOk = await setActief(i, false, edit ? 'Afwezigheid aangepast' : 'Afwezig gemeld');
+    await i.editReply({ content: `${edit ? '✏️ Je afwezigheid is aangepast' : '🏖️ Je bent afwezig gemeld'} (**${van}** t/m **${tot}**).${panelOk ? '' : ' (Overzicht kon niet worden bijgewerkt.)'}` });
+    if (!roleOk) i.followUp({ content: ROLE_WARN, flags: E }).catch(() => {});
+    if (edit) logAction(client, i, '✏️ Afwezigheid aangepast', `${i.user} paste de afwezigheid aan.\n**Eerst:** ${cur.van} t/m ${cur.tot} (${cur.reden})\n**Nu:** ${van} t/m ${tot} (${reden})`);
+    else logAction(client, i, '🏖️ Afwezig gemeld', `${i.user} meldt zich afwezig van **${van}** tot **${tot}**.\nReden: ${reden}`);
+    return;
+  }
+
+  // ----- Goedkeuring nodig -----
+  let wijziging = false;
+  if (!edit) {
+    db.data.absences.push({ userId: uid, reden, van, tot, date: Date.now() });
+    db.setAbsent(uid, { reden, van, tot, date: Date.now(), tag: i.user.username, origineel: { reden, van, tot }, status: 'pending' });
+  } else if (cur.status === 'pending') {
+    // Aanvraag is nog niet beoordeeld: gewoon de aanvraag aanpassen
+    if (unchanged(cur)) return i.editReply('Er is niets gewijzigd.');
+    db.setAbsent(uid, { ...cur, reden, van, tot, tag: i.user.username, origineel: { reden, van, tot } });
+  } else {
+    // Al goedgekeurd: de huidige afwezigheid blijft gelden tot de wijziging is goedgekeurd
+    if (unchanged(cur.voorstel || cur)) return i.editReply('Er is niets gewijzigd.');
+    db.setAbsent(uid, { ...cur, tag: i.user.username, voorstel: { reden, van, tot, date: Date.now() } });
+    wijziging = true;
+  }
+  const posted = await postAfwezigRequest(client, i.user);
+  const panelOk = await refreshAfwezig(client);
+  await i.editReply({ content: `⏳ ${wijziging ? 'Je wijziging' : 'Je afwezigheid'} (**${van}** t/m **${tot}**) is aangevraagd en wacht op goedkeuring van **Caporegime Jefe of hoger**. Je krijgt een DM zodra er een besluit is.${posted ? '' : '\n⚠️ De aanvraag kon niet in het kanaal worden geplaatst. Laat dit door de leiding regelen.'}${panelOk ? '' : ' (Overzicht kon niet worden bijgewerkt.)'}` });
+  logAction(client, i, wijziging ? '⏳ Wijziging afwezigheid aangevraagd' : '⏳ Afwezigheid aangevraagd', `${i.user} vraagt afwezigheid aan van **${van}** tot **${tot}**.\nReden: ${reden}`);
 }
 
 // ---------- /afwezig ----------
@@ -244,18 +341,11 @@ commands.push({
     .addStringOption((o) => o.setName('van').setDescription('Vanaf wanneer? (bijv. 12-11-2026)').setRequired(true))
     .addStringOption((o) => o.setName('tot').setDescription('Tot wanneer? (bijv. 15-11-2026)').setRequired(true)),
   async execute(i, client) {
-    const reden = i.options.getString('reden');
-    const van = i.options.getString('van');
-    const tot = i.options.getString('tot');
-    db.data.absences.push({ userId: i.user.id, reden, van, tot, date: Date.now() });
-    db.setAbsent(i.user.id, { reden, van, tot, date: Date.now(), tag: i.user.username, origineel: { reden, van, tot } });
-    // Geen los embed meer in het kanaal: alleen het ene overzicht-embed wordt bijgewerkt
+    const reden = i.options.getString('reden').trim();
+    const van = i.options.getString('van').trim();
+    const tot = i.options.getString('tot').trim();
     await i.deferReply({ flags: E });
-    const panelOk = await updateAfwezigPanel(client).then(() => true).catch((err) => { console.error('Afwezig-overzicht bijwerken mislukt:', err.message); return false; });
-    await i.editReply({ content: `🏖️ Je bent afwezig gemeld (**${van}** t/m **${tot}**).${panelOk && config.channels.afwezigOverzicht ? ` Het overzicht in <#${config.channels.afwezigOverzicht}> is bijgewerkt.` : ''}` });
-    const roleOk = await setActief(i, false, 'Afwezig gemeld');
-    if (!roleOk) i.followUp({ content: '⚠️ Je Actief/Non-actief-rol kon niet worden gewisseld (bot-rol staat niet boven die rollen, of de bot mist *Rollen beheren*). Laat dit door een beheerder regelen.', flags: E }).catch(() => {});
-    logAction(client, i, '🏖️ Afwezig gemeld', `${i.user} meldt zich afwezig van **${van}** tot **${tot}**.\nReden: ${reden}`);
+    return submitAbsence(i, client, { reden, van, tot, edit: !!db.data.absent[i.user.id] });
   },
 });
 
@@ -264,7 +354,9 @@ commands.push({
   level: 'gang',
   data: new SlashCommandBuilder().setName('aanwezig').setDescription('Meld je weer aanwezig (Actief-rol terug, Non-actief weg)'),
   async execute(i, client) {
+    const oud = db.data.absent[i.user.id];
     if (!db.removeAbsent(i.user.id)) return deny(i, 'Je staat niet als afwezig gemeld.');
+    clearRequestMsg(client, oud, `${i.user} is weer aanwezig.`).catch(() => {});
     // Geen los embed meer in het kanaal: alleen het ene overzicht-embed wordt bijgewerkt
     await i.deferReply({ flags: E });
     const panelOk = await updateAfwezigPanel(client).then(() => true).catch((err) => { console.error('Afwezig-overzicht bijwerken mislukt:', err.message); return false; });
@@ -360,10 +452,11 @@ components.push({
     }
     if (choice === 'edit') {
       if (!cur) { resetMenu(); return deny(i, 'Je staat niet afwezig gemeld. Kies eerst **Afwezig melden**.'); }
-      await i.showModal(afwezigModal('edit', cur)); return resetMenu();
+      await i.showModal(afwezigModal('edit', cur.voorstel ? { ...cur, ...cur.voorstel } : cur)); return resetMenu();
     }
     if (choice === 'cancel') {
       if (!db.removeAbsent(i.user.id)) { resetMenu(); return deny(i, 'Je staat niet als afwezig gemeld.'); }
+      clearRequestMsg(client, cur, `${i.user} heeft de afwezigheid geannuleerd.`).catch(() => {});
       await i.deferReply({ flags: E });
       const panelOk = await refreshAfwezig(client);
       const roleOk = await setActief(i, true, 'Afwezigheid geannuleerd');
@@ -385,24 +478,49 @@ components.push({
     const cur = db.data.absent[i.user.id];
     if (edit && !cur) return deny(i, 'Je staat niet meer afwezig gemeld.');
     if (!edit && cur) return deny(i, 'Je staat al afwezig gemeld. Gebruik **Afwezigheid aanpassen**.');
-    const pv = parseNL(van), pt = parseNL(tot);
-    if ((pv && pt && pt < pv)) return deny(i, 'De einddatum ligt voor de startdatum.');
     await i.deferReply({ flags: E });
-    if (edit) {
-      const origineel = cur.origineel || { reden: cur.reden, van: cur.van, tot: cur.tot };
-      if (reden === cur.reden && van === cur.van && tot === cur.tot) return i.editReply('Er is niets gewijzigd.');
-      db.setAbsent(i.user.id, { ...cur, reden, van, tot, tag: i.user.username, origineel, aangepast: Date.now() });
-    } else {
-      db.data.absences.push({ userId: i.user.id, reden, van, tot, date: Date.now() });
-      db.setAbsent(i.user.id, { reden, van, tot, date: Date.now(), tag: i.user.username, origineel: { reden, van, tot } });
+    return submitAbsence(i, client, { reden, van, tot, edit });
+  },
+});
+
+// Knoppen onder een afwezigheidsaanvraag: goedkeuren / afkeuren door Caporegime Jefe of hoger
+components.push({
+  match: (id) => /^afw_(ok|no):\d+$/.test(id),
+  async execute(i, client) {
+    const [, act, uid] = /^afw_(ok|no):(\d+)$/.exec(i.customId);
+    if (!canApproveAfw(i.member)) return deny(i, 'Alleen **Caporegime Jefe of hoger** kan een afwezigheid goedkeuren of afkeuren.');
+    if (uid === i.user.id && !isFullAccess(i.member)) return deny(i, 'Je kunt je eigen afwezigheid niet goed- of afkeuren. Laat dit door een ander met een goedkeurder-rol doen.');
+    const cur = db.data.absent[uid];
+    const pendingNew = cur?.status === 'pending';
+    const pendingEdit = !!cur?.voorstel && !pendingNew;
+    if (!cur || (!pendingNew && !pendingEdit) || cur.request?.messageId !== i.message.id) {
+      await i.update({ components: [] }).catch(() => {});
+      return i.followUp({ content: '⛔ Deze aanvraag is niet meer actueel (ingetrokken, aangepast of al beoordeeld).', flags: E }).catch(() => {});
     }
-    const panelOk = await refreshAfwezig(client);
-    const roleOk = await setActief(i, false, edit ? 'Afwezigheid aangepast' : 'Afwezig gemeld');
-    await i.editReply({ content: `${edit ? '✏️ Je afwezigheid is aangepast' : '🏖️ Je bent afwezig gemeld'} (**${van}** t/m **${tot}**).${panelOk ? '' : ' (Overzicht kon niet worden bijgewerkt.)'}` });
-    if (!roleOk) i.followUp({ content: ROLE_WARN, flags: E }).catch(() => {});
-    if (edit) {
-      logAction(client, i, '✏️ Afwezigheid aangepast', `${i.user} paste de afwezigheid aan.\n**Eerst:** ${cur.van} t/m ${cur.tot} (${cur.reden})\n**Nu:** ${van} t/m ${tot} (${reden})`);
-    } else logAction(client, i, '🏖️ Afwezig gemeld', `${i.user} meldt zich afwezig van **${van}** tot **${tot}**.\nReden: ${reden}`);
+    await i.deferUpdate();
+    const goed = act === 'ok';
+    const v = pendingEdit ? cur.voorstel : cur;
+    const member = await i.guild.members.fetch(uid).catch(() => null);
+    let roleOk = true;
+    if (goed) {
+      if (pendingNew) db.setAbsent(uid, { ...cur, status: 'approved', goedgekeurdDoor: i.user.id, goedgekeurd: Date.now(), request: undefined });
+      else {
+        const origineel = cur.origineel || { reden: cur.reden, van: cur.van, tot: cur.tot };
+        db.setAbsent(uid, { ...cur, reden: v.reden, van: v.van, tot: v.tot, origineel, aangepast: Date.now(), goedgekeurdDoor: i.user.id, goedgekeurd: Date.now(), voorstel: undefined, request: undefined });
+      }
+      if (member) roleOk = await setActief(i, false, `Afwezigheid goedgekeurd door ${i.user.tag}`, member);
+    } else if (pendingNew) db.removeAbsent(uid);
+    else db.setAbsent(uid, { ...cur, voorstel: undefined, request: undefined });
+    await refreshAfwezig(client);
+
+    const uitslag = goed ? '✅ Afwezigheid goedgekeurd' : '❌ Afwezigheid afgekeurd';
+    const body = `<@${uid}>${pendingEdit ? ' (wijziging)' : ''}\n📅 **Van:** ${v.van}  ➜  **Tot:** ${v.tot}\n📝 **Reden:** ${v.reden}\n\n${goed ? '✅ Goedgekeurd' : '❌ Afgekeurd'} door ${i.user}`;
+    await i.editReply({ content: '', embeds: [embed(uitslag, body, goed ? config.logColor : config.darkColor)], components: [], allowedMentions: { parse: [] } });
+    if (member) dm(member.user, embed(uitslag, goed
+      ? `Je afwezigheid (**${v.van}** t/m **${v.tot}**) is goedgekeurd door ${i.user.username}.${roleOk ? '' : '\n⚠️ Je Actief/Non-actief-rol kon niet worden gewisseld; laat dit door de leiding regelen.'}`
+      : `Je afwezigheid (**${v.van}** t/m **${v.tot}**) is afgekeurd door ${i.user.username}.${pendingEdit ? ' Je huidige afwezigheid blijft gelden.' : ' Neem contact op met de leiding als je vragen hebt.'}`, goed ? config.logColor : config.darkColor));
+    if (goed && !roleOk) i.followUp({ content: ROLE_WARN, flags: E }).catch(() => {});
+    logAction(client, i, uitslag, `${i.user} heeft de afwezigheid van <@${uid}> ${goed ? 'goedgekeurd' : 'afgekeurd'} (${v.van} t/m ${v.tot}).`);
   },
 });
 

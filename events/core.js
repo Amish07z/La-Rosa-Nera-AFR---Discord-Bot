@@ -137,6 +137,18 @@ on(client, Events.GuildMemberRemove, (member) => {
   scheduleLedenlijst(client, member.guild);
 });
 
+// Handmatig ontslagen (gangrollen weggehaald of Ontslagen-rol gegeven, zonder /ontslagen): warns direct uit het warn-overzicht halen.
+// Kleine vertraging zodat /ontslagen en de automatische kick eerst hun eigen melding (met aantal gewiste warns) kunnen doen.
+on(client, Events.GuildMemberUpdate, (oldM, newM) => {
+  if (newM.guild.id !== config.guildId || oldM.partial) return;
+  const gangIds = [config.gangRoleId, ...config.ranks.map((r) => r.id), ...(config.extraRanks || []).map((r) => r.id)].filter(Boolean);
+  const had = gangIds.some((id) => oldM.roles.cache.has(id));
+  const has = gangIds.some((id) => newM.roles.cache.has(id));
+  const gotOntslagen = !!config.ontslagenRoleId && !oldM.roles.cache.has(config.ontslagenRoleId) && newM.roles.cache.has(config.ontslagenRoleId);
+  if (!(had && !has) && !gotOntslagen) return;
+  setTimeout(() => clearWarnsOnDismissal(client, newM.guild, newM.id, 'Gangrollen weg / Ontslagen-rol: warns gewist').catch((e) => console.error('Warns wissen na rolwijziging mislukt:', e.message)), 5000);
+});
+
 // Gangmember verlaat de Discord: automatisch een ontslagen-embed (reden: Discord verlaten)
 // Na /ontslagen zijn de gang-rollen al weg, dus dan komt hier geen dubbele melding.
 on(client, Events.GuildMemberRemove, async (member) => {
@@ -145,8 +157,10 @@ on(client, Events.GuildMemberRemove, async (member) => {
   const roles = [...member.roles.cache.values()].filter((r) => gangIds.includes(r.id));
   // Had hij alleen de Ontslagen-rol en staat hij (bijv. handmatig gegeven) nog niet in de ontslaghistorie? Dan alsnog vastleggen, zodat hij bij terugkomst de rol terugkrijgt.
   if (!roles.length) {
-    if (config.ontslagenRoleId && member.roles.cache.has(config.ontslagenRoleId) && !db.getDismissal(member.id)) {
-      db.setDismissal(member.id, { date: Date.now(), by: client.user.id, reason: 'Onbekend (Ontslagen-rol zonder ontslag-registratie)', previousRank: 'onbekend' });
+    if (config.ontslagenRoleId && member.roles.cache.has(config.ontslagenRoleId)) {
+      if (!db.getDismissal(member.id)) db.setDismissal(member.id, { date: Date.now(), by: client.user.id, reason: 'Onbekend (Ontslagen-rol zonder ontslag-registratie)', previousRank: 'onbekend' });
+      // Al ontslagen (rollen eerder handmatig weggehaald): warns alsnog uit het overzicht halen
+      await clearWarnsOnDismissal(client, member.guild, member.id, 'Gang verlaten: warns gewist').catch((e) => console.error('Warns wissen na vertrek mislukt:', e.message));
     }
     return;
   }

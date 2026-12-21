@@ -4,7 +4,7 @@ const config = require('./config');
 const db = require('./db');
 const { embed, dm, outranks, canManageRole, logAction, sendToChannel } = require('./utils');
 const { updateWarnPanel, updateBlacklistPanel } = require('./panels');
-const { applyWarnConsequence } = require('./gangactions');
+const { applyWarnConsequence, purgeDismissedWarns } = require('./gangactions');
 
 // ---------- Warn-rollen (config.warnRoleIds: { 1: rolId, 2: rolId }) ----------
 // Zet de rollen precies gelijk aan de actieve warns van deze speler: warn 1 -> Warn 1-rol, warn 2 -> Warn 2-rol.
@@ -200,6 +200,8 @@ async function startup(client) {
   const guild = client.guilds.cache.get(config.guildId);
   try { await importWarnsFromChannel(client); } catch (e) { console.error('Warns uit kanaal overnemen mislukt:', e.message); }
   await expireWarns(client).catch((e) => console.error('Verlopen warns verwerken mislukt:', e.message));
+  // Warns van leden die al ontslagen zijn (ook handmatig) uit de opslag en het overzicht halen
+  await purgeDismissedWarns(client, guild).catch((e) => console.error('Warns van ontslagen leden opschonen mislukt:', e.message));
   // Iedereen met een actieve warn de Warn 1 / Warn 2-rol geven (alleen toevoegen)
   if (guild) {
     for (const u of db.getWarnedUsers()) {

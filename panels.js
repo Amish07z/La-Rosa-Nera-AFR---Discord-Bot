@@ -239,19 +239,26 @@ function updateWarnPanel(client, fallback = null) {
 // ================= AFWEZIGHEID-OVERZICHT (1 embed, wordt bijgewerkt) =================
 const AFW_LINE = '▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬';
 function buildAfwezig() {
-  const list = db.getAbsent();
+  // Goedgekeurde afwezigheden eerst; aanvragen die nog op goedkeuring wachten daarna (oudste eerst)
+  const all = db.getAbsent();
+  const list = [...all.filter((a) => a.status !== 'pending'), ...all.filter((a) => a.status === 'pending')];
+  const actief = all.filter((a) => a.status !== 'pending').length;
+  const wacht = all.length - actief;
   const blocks = list.map((a) => {
-    let b = `🥀 **${a.tag || a.userId}** (<@${a.userId}>)\n> 📅 **Van:** ${a.van}  ➜  **Tot:** ${a.tot}\n> 📝 **Reden:** ${a.reden}`;
+    const pending = a.status === 'pending';
+    let b = `${pending ? '⏳' : '🥀'} **${a.tag || a.userId}** (<@${a.userId}>)${pending ? ' • *wacht op goedkeuring*' : ''}\n> 📅 **Van:** ${a.van}  ➜  **Tot:** ${a.tot}\n> 📝 **Reden:** ${a.reden}`;
     const o = a.origineel;
     // Aangepast? Laat zien wat het eerst was
-    if (o && (o.van !== a.van || o.tot !== a.tot || o.reden !== a.reden)) {
+    if (!pending && o && (o.van !== a.van || o.tot !== a.tot || o.reden !== a.reden)) {
       const was = [o.van !== a.van || o.tot !== a.tot ? `${o.van} t/m ${o.tot}` : null, o.reden !== a.reden ? `reden: ${o.reden}` : null].filter(Boolean).join(' • ');
       b += `\n> ✏️ Aangepast${a.aangepast ? ` <t:${Math.floor(a.aangepast / 1000)}:R>` : ''} • eerst: ~~${was}~~`;
     }
+    if (a.voorstel) b += `\n> ⏳ Wijziging wacht op goedkeuring: ${a.voorstel.van} t/m ${a.voorstel.tot} (${a.voorstel.reden})`;
+    if (!pending && a.goedgekeurdDoor) b += `\n> ✅ Goedgekeurd door <@${a.goedgekeurdDoor}>`;
     return b;
   });
-  const head = `🩸 **Totaal:** ${list.length} afwezig\n${AFW_LINE}`;
-  const foot = `\n\n${AFW_LINE}\n*Gebruik het menu hieronder om je afwezig te melden, aan te passen of te annuleren.*`;
+  const head = `🩸 **Totaal:** ${actief} afwezig${wacht ? ` • ⏳ ${wacht} in afwachting` : ''}\n${AFW_LINE}`;
+  const foot = `\n\n${AFW_LINE}\n*Gebruik het menu hieronder om je afwezig te melden, aan te passen of te annuleren. Leden onder Kader hebben goedkeuring nodig van Caporegime Jefe of hoger.*`;
   const TITLE = '🥀 La Rosa Nera Afwezigheid';
   if (!blocks.length) return [embed(TITLE, `${head}\n\n🖤 Momenteel is er niemand afwezig.${foot}`, config.darkColor)];
   const pages = []; let cur = head;
