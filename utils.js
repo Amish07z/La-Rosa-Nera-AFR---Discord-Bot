@@ -22,22 +22,23 @@ function isFullAccess(member) {
   return (config.fullAccessRoleIds || []).some((id) => id && member.roles?.cache?.has(id));
 }
 
-// Kader = de Kader-rol zelf OF elke rol die in Discord daarboven staat (bot-/boosterrollen tellen niet mee)
-function isKaderOrHigher(member) {
-  const ids = [config.leadRoleId, ...(config.kaderRoleIds || [])].filter(Boolean);
+// Rolhiërarchie: heeft het lid een van deze rollen, of een rol die in Discord daarboven staat? (bot-/boosterrollen tellen niet mee)
+function hasRoleOrHigher(member, roleIds) {
+  const ids = roleIds.filter(Boolean);
   if (ids.some((id) => member.roles.cache.has(id))) return true;
   const positions = ids.map((id) => member.guild.roles.cache.get(id)?.position).filter((p) => p !== undefined);
   if (!positions.length) return false;
   const min = Math.min(...positions);
   return member.roles.cache.some((r) => !r.managed && r.position > min);
 }
+const isKaderOrHigher = (member) => hasRoleOrHigher(member, [config.leadRoleId, ...(config.kaderRoleIds || [])]);
 
 function hasLevel(member, level) {
   if (!level || level === 'everyone') return true;
   if (isFullAccess(member)) return true;
   if (level === 'admin') return false; // admin/dev-commando's: alleen volledige toegang (niet het kader)
   const has = (ids) => ids.some((id) => id && member.roles.cache.has(id));
-  const isManagement = has(config.managementRoleIds || []);
+  const isManagement = hasRoleOrHigher(member, config.managementRoleIds || []);
   const isKader = isKaderOrHigher(member);
   if (level === 'management') return isManagement; // Caporegime Jefe of hoger (het Kader zelf telt hier NIET)
   if (level === 'lead') return isManagement || isKader;
@@ -238,4 +239,4 @@ const fmtLeft = (ms) => {
 };
 const idFromInput = (s) => { const id = String(s || '').trim().replace(/[<@!>]/g, ''); return /^\d{15,25}$/.test(id) ? id : null; };
 
-module.exports = { isKaderOrHigher, accessFor, canUseCommand, requiredText, permNeeded, hasDiscordPerms, isDismissedMember, isFullAccess, getBans, invalidateBans, getTimedOut, fmtLeft, idFromInput, addZicht, addZichtPrive, vis, E, hasLevel, levelName, embed, sendToChannel, logAction, logEmbed, dateNL, setGangNick, stripPrefix, announce, appealLine, dm, markDm, recentlyDmed, outranks, canManageRole };
+module.exports = { hasRoleOrHigher, isKaderOrHigher, accessFor, canUseCommand, requiredText, permNeeded, hasDiscordPerms, isDismissedMember, isFullAccess, getBans, invalidateBans, getTimedOut, fmtLeft, idFromInput, addZicht, addZichtPrive, vis, E, hasLevel, levelName, embed, sendToChannel, logAction, logEmbed, dateNL, setGangNick, stripPrefix, announce, appealLine, dm, markDm, recentlyDmed, outranks, canManageRole };

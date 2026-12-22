@@ -8,7 +8,7 @@
 const { Events, AuditLogEvent, PermissionFlagsBits, PermissionsBitField, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const config = require('./config');
 const db = require('./db');
-const { embed, sendToChannel, dm } = require('./utils');
+const { hasRoleOrHigher, embed, sendToChannel, dm } = require('./utils');
 
 // ---------- stijl van deze bot (teksten die slachtoffers en de leiding te zien krijgen) ----------
 const STYLE = {
@@ -195,9 +195,15 @@ async function notifyVictims(client, guild, victims) {
 
 // Stuurt een DM naar iedereen in config.antinukeDmIds (valt terug op antinukeAdminIds als die lijst ontbreekt), bij elke anti-nuke-actie.
 // withOwner = ook de server-eigenaar (alleen voor de grote overtreding-melding, zoals het al was).
-async function dmAdmins(client, guild, payload, withOwner = false) {
+async function dmAdmins(client, guild, payload, withOwner = false, skipId = null) {
   const ids = new Set(config.antinukeDmIds || config.antinukeAdminIds || []);
+  // Plus iedereen vanaf antinukeDmFromRoleId (Consigliere) en hoger
+  if (guild && config.antinukeDmFromRoleId) {
+    await guild.members.fetch().catch(() => {});
+    for (const m of guild.members.cache.values()) if (!m.user.bot && hasRoleOrHigher(m, [config.antinukeDmFromRoleId])) ids.add(m.id);
+  }
   if (withOwner && guild?.ownerId) ids.add(guild.ownerId);
+  if (skipId) ids.delete(skipId); // de aangepakte persoon zelf niet
   await Promise.all([...ids].map((id) => client.users.fetch(id).then((u) => u.send(payload)).catch(() => {})));
 }
 
@@ -227,7 +233,7 @@ async function notifyRoleRemoval(client, guild, userId, roles, { kind, reason, b
     if (by) e.addFields({ name: 'Rol gegeven door', value: `<@${by}>`, inline: true });
     if (kind === 'strip') e.addFields({ name: 'Terugzetten', value: '`/antinuke herstel-rollen` (alleen server-eigenaar)', inline: false });
     await sendToChannel(client, config.channels.antinuke ? 'antinuke' : 'logs', { embeds: [e] });
-    await dmAdmins(client, guild, { embeds: [e] });
+    await dmAdmins(client, guild, { embeds: [e] }, false, userId);
     return dmText;
   } catch (err) {
     console.error('Anti-nuke rol-melding mislukt:', err.message);
@@ -348,7 +354,7 @@ async function alert(client, guild, info) {
   const opts = { ...info, user };
   const target = config.channels.antinuke ? 'antinuke' : 'logs';
   const msg = await sendToChannel(client, target, { embeds: [buildAlert(opts)] });
-  await dmAdmins(client, guild, { embeds: [buildAlert(opts)] }, true); // eigenaar + antinukeDmIds
+  await dmAdmins(client, guild, { embeds: [buildAlert(opts)] }, true, info.userId); // eigenaar + antinukeDmIds + Consigliere en hoger
   return { msg, opts };
 }
 

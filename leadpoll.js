@@ -10,7 +10,7 @@
 const { Events, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const config = require('./config');
 const db = require('./db');
-const { embed, E, dm, canManageRole, sendToChannel, logAction, stripPrefix } = require('./utils');
+const { isKaderOrHigher, embed, E, dm, canManageRole, sendToChannel, logAction, stripPrefix } = require('./utils');
 const { scheduleLedenlijst } = require('./panels');
 const { autoDismiss } = require('./gangactions');
 
@@ -30,7 +30,7 @@ const KIND_BY_EMOJI = Object.fromEntries(KIND_KEYS.map((k) => [KINDS[k].emoji, k
 
 const polls = () => (db.data.memberPolls ||= {});
 const kaderRoleIds = () => [...new Set([...(config.kaderRoleIds || []), config.leadRoleId].filter(Boolean))];
-const isKader = (member) => !!member && kaderRoleIds().some((id) => member.roles.cache.has(id));
+const isKader = (member) => !!member && isKaderOrHigher(member); // Kader-rol of elke rol daarboven
 const excludedRoleIds = () => config.leadPoll?.excludedRoleIds || [];
 const PREFIX = 'lp';
 const cid = (action, targetId, kind) => `${PREFIX}:${action}:${targetId}:${kind}`;
@@ -485,7 +485,7 @@ function init(client) {
     const poll = polls()[b.id];
     if (poll) debounce(`m${b.id}`, () => (eligible(b) ? refreshMessage(client, poll) : removePoll(client, poll)), 2500);
     // Kader-rol erbij/eraf: stemgerechtigden veranderen, dus alle embeds opnieuw tonen
-    if (!a.partial && kaderRoleIds().some((r) => a.roles.cache.has(r) !== b.roles.cache.has(r))) {
+    if (!a.partial && isKader(a) !== isKader(b)) {
       debounce('kader', async () => { for (const p of Object.values(polls())) await refreshMessage(client, p); }, 3000);
     }
   });

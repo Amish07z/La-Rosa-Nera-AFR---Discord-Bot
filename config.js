@@ -25,6 +25,8 @@ module.exports = {
   kaderRoleIds: [
     '1582137122201276478', // KADER (= LRN Lead)
   ],
+  // Iedereen met deze rol OF een rol daarboven krijgt een DM als de anti-nuke iemand aanpakt
+  antinukeDmFromRoleId: '1582129158769872998', // Consigliere
   antinukeWhitelistRoleIds: [ // rollen die altijd vrijgesteld zijn van anti-nuke
     '1318654897654333550', // *
     '1462446053629628550', // +++
@@ -132,7 +134,9 @@ module.exports = {
   ],
   // Staff: warn/mute/clear/tickets beheren/etc. Kader en management hebben dit automatisch. Extra rollen die staff mogen zijn kun je hier toevoegen
   // (bijv. Caporegime: zet zijn rol-ID hieronder erbij).
-  staffRoleIds: [],
+  staffRoleIds: [
+    '1582129181041361049', // Caporegime
+  ],
   // ===== TOEGANG OP BASIS VAN DISCORD-RECHTEN =====
   // Heeft een lid in Discord het recht om iets te doen (bv. leden bannen), dan mag hij het bijbehorende bot-command ook gebruiken:
   // /ban, ?ban, !ban enz. De bot kijkt daarvoor naar ALLE rollen van het lid samen (en Administrator). Met /perms zie je per lid wat hij mag.
@@ -151,14 +155,14 @@ module.exports = {
     },
   },
   // Rol die iemand krijgt bij /blacklist (optioneel, laat leeg = geen rol)
-  blacklistRoleId: '',
+  blacklistRoleId: '1584883048485486603',
 
   // ===== KANALEN (kanaal-ID's, leeg = fallback naar het kanaal waar het commando is gebruikt) =====
   channels: {
     logs: '1582125820309147788',       // logs: alle bot-logs (aangenomen, ontslagen, porto, tickets, ...)
     messageLogs: '1582125820309147788', // message-logs: verwijderde/bewerkte berichten, voice, leden, bans, server (alles in het logs-kanaal)
     ghostPing: '1582125820309147788',  // ghostping-meldingen (logs-kanaal)
-    commands: '',                      // /commands plaatst hier het commands-overzicht
+    commands: '1584883560622596097',   // /commands plaatst hier het commands-overzicht
     porto: '1582122191212777605',      // porto: het "Gang Porto" paneel (wordt aangepast door /portochange)
     regels: '1582122249039904769',     // regels voor gangleden (LRN-categorie): Regels + Onderwereld Regels
     ledenlijst: '1582121357364437243', // ledenlijst (live bijgewerkt)
