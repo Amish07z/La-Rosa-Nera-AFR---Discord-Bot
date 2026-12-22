@@ -1,6 +1,5 @@
 // Prefix-commando's (! en ?): ban, unban, kick, timeout/mute, untimeout/unmute, purge, slowmode.
 // Alle overige commando's (warn, blacklist, aangenomen, ...) worden doorgegeven aan prefixbridge.js
-const { PermissionFlagsBits } = require('discord.js');
 const config = require('./config');
 const { isFullAccess, canUseCommand, requiredText, embed, invalidateBans, markDm } = require('./utils');
 
@@ -131,7 +130,6 @@ async function handleMessage(message, client) {
 
     // ---------- purge ----------
     if (cmd === 'purge') {
-      if (!member.permissions.has(PermissionFlagsBits.ManageMessages)) return fail('Je mist Manage Messages.');
       const all = ['all', 'wipe'].includes(args[0]?.toLowerCase());
       const n = Number(args[0]);
       if (!all && (!Number.isInteger(n) || n < 1 || n > 100)) return usage();
@@ -162,7 +160,6 @@ async function handleMessage(message, client) {
 
     // ---------- slowmode ----------
     if (cmd === 'slowmode') {
-      if (!member.permissions.has(PermissionFlagsBits.ManageChannels)) return fail('Je mist Manage Channels.');
       const secs = Number(args[0]);
       if (!Number.isInteger(secs) || secs < 0 || secs > 21600) return usage();
       await message.channel.setRateLimitPerUser(secs, `Door ${message.author.tag}`);

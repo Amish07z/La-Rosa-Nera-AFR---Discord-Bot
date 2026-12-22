@@ -10,7 +10,7 @@
 const { Events, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const config = require('./config');
 const db = require('./db');
-const { isKaderOrHigher, embed, E, dm, canManageRole, sendToChannel, logAction, stripPrefix } = require('./utils');
+const { hasLevel, isKaderOrHigher, embed, E, dm, canManageRole, sendToChannel, logAction, stripPrefix } = require('./utils');
 const { scheduleLedenlijst } = require('./panels');
 const { autoDismiss } = require('./gangactions');
 
@@ -320,7 +320,7 @@ async function onButton(i, client) {
   const [, action, targetId, kind] = i.customId.split(':');
   const poll = polls()[targetId];
   if (action !== 'go' || !poll || !KINDS[kind]) return reply(i, '⛔ Deze knop werkt niet meer. Gebruik `/poll` om de embeds te vernieuwen (stemmen doe je met de reacties).');
-  if (!isKader(i.member)) return reply(i, '⛔ Alleen leden van het **kader** kunnen doorvoeren.');
+  if (!hasLevel(i.member, 'lead')) return reply(i, '⛔ Alleen leden van het **kader** kunnen doorvoeren.'); // zelfde rechten als /poll
   if (i.user.id === targetId) return reply(i, '⛔ Je kunt jezelf niet doorvoeren.');
   if (busy.has(targetId)) return reply(i, '⏳ Er wordt al iets doorgevoerd voor dit lid.');
   busy.add(targetId);
