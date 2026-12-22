@@ -237,7 +237,8 @@ function reviewedEmbed(msg, color, status) {
 components.push({
   match: (id) => id === 'sol_accept',
   async execute(i, client) {
-    if (!hasLevel(i.member, 'staff')) return i.reply({ content: '⛔ Alleen staff kan sollicitaties beoordelen.', flags: E });
+    // Zelfde rechten als /aangenomen
+    if (!hasLevel(i.member, 'lead')) return i.reply({ content: '⛔ Alleen het Kader of hoger kan sollicitanten aannemen.', flags: E });
     const t = getTicket(i.channel);
     if (!t?.userId) return notTicket(i);
     await i.deferUpdate();

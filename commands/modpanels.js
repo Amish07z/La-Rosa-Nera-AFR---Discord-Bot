@@ -1,4 +1,4 @@
-// Knoppen onder het warn-overzicht (wp_*) en het blacklist-overzicht (bp_*). Alleen voor het Kader en Caporegime Jefe of hoger.
+// Knoppen onder het warn-overzicht (wp_*) en het blacklist-overzicht (bp_*). Zelfde rechten als de bijbehorende commands.
 // Flow warn geven:      knop -> speler kiezen -> formulier (nummer + reden)
 // Flow warn intrekken:  knop -> gewarnde speler kiezen -> (welke warn) -> formulier (reden)
 // Flow blacklist:       knop -> speler kiezen -> formulier (reden + dagen)  |  knop -> speler kiezen = direct van de lijst
@@ -7,12 +7,14 @@ const {
 } = require('discord.js');
 const config = require('../config');
 const db = require('../db');
-const { E, hasLevel } = require('../utils');
+const { E, hasLevel, levelName } = require('../utils');
 const { doWarn, doRemoveWarn, doBlacklist, doUnblacklist, lowestFreeWarn } = require('../modactions');
 
 const components = [];
-const NO_ACCESS = '⛔ Alleen het Kader of Caporegime Jefe en hoger mag dit gebruiken.';
-const guard = (i) => (hasLevel(i.member, 'lead') ? false : (i.reply({ content: NO_ACCESS, flags: E }).catch(() => {}), true));
+// Knoppen hebben dezelfde rechten als het bijbehorende command: warn = staff (/warn, /removewarn), blacklist = management (/blacklist, /unblacklist)
+const makeGuard = (level) => (i) => (hasLevel(i.member, level) ? false : (i.reply({ content: `⛔ Alleen **${levelName(level)}** mag dit gebruiken.`, flags: E }).catch(() => {}), true));
+const guardWarn = makeGuard('staff');
+const guardBlacklist = makeGuard('management');
 const field = (id, label, { style = TextInputStyle.Short, required = true, max = 100, placeholder, value } = {}) => {
   const t = new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(style).setRequired(required).setMaxLength(max);
   if (placeholder) t.setPlaceholder(placeholder);
@@ -27,14 +29,14 @@ const naam = (userId, tag) => tag || `<@${userId}>`;
 components.push({
   match: (id) => id === 'wp_add',
   async execute(i) {
-    if (guard(i)) return;
+    if (guardWarn(i)) return;
     return i.reply({ content: '**Wie krijgt een warn?** Kies een speler:', components: [pickUser('wp_add_user', 'Kies een speler…')], flags: E });
   },
 });
 components.push({
   match: (id) => id === 'wp_add_user',
   async execute(i) {
-    if (guard(i)) return;
+    if (guardWarn(i)) return;
     const user = i.users.first();
     if (!user || user.bot) return i.update({ content: 'Je kunt geen bots warnen. Kies een speler:', components: [pickUser('wp_add_user', 'Kies een speler…')] });
     const free = lowestFreeWarn(user.id);
@@ -48,7 +50,7 @@ components.push({
 components.push({
   match: (id) => id.startsWith('wp_add_modal:'),
   async execute(i, client) {
-    if (guard(i)) return;
+    if (guardWarn(i)) return;
     const user = await client.users.fetch(i.customId.split(':')[1]).catch(() => null);
     if (!user) return i.reply({ content: 'Speler niet gevonden.', flags: E });
     const nummer = Number(i.fields.getTextInputValue('nummer').trim());
@@ -63,7 +65,7 @@ components.push({
 components.push({
   match: (id) => id === 'wp_rem',
   async execute(i) {
-    if (guard(i)) return;
+    if (guardWarn(i)) return;
     const users = db.getWarnedUsers();
     if (!users.length) return i.reply({ content: 'Niemand heeft op dit moment een actieve warn. 🎉', flags: E });
     const options = users.slice(0, 25).map((u) => ({
@@ -81,7 +83,7 @@ const remModal = (userId, nummer) => new ModalBuilder().setCustomId(`wp_rem_moda
 components.push({
   match: (id) => id === 'wp_rem_user',
   async execute(i) {
-    if (guard(i)) return;
+    if (guardWarn(i)) return;
     const userId = i.values[0];
     const warns = db.getWarns(userId);
     if (!warns.length) return i.update({ content: `<@${userId}> heeft geen actieve warns meer.`, components: [] });
@@ -93,14 +95,14 @@ components.push({
 components.push({
   match: (id) => id.startsWith('wp_rem_num:'),
   async execute(i) {
-    if (guard(i)) return;
+    if (guardWarn(i)) return;
     return i.showModal(remModal(i.customId.split(':')[1], i.values[0]));
   },
 });
 components.push({
   match: (id) => id.startsWith('wp_rem_modal:'),
   async execute(i, client) {
-    if (guard(i)) return;
+    if (guardWarn(i)) return;
     const [, userId, nummer] = i.customId.split(':');
     const reden = i.fields.getTextInputValue('reden').trim();
     await i.deferReply({ flags: E });
@@ -113,14 +115,14 @@ components.push({
 components.push({
   match: (id) => id === 'bp_add',
   async execute(i) {
-    if (guard(i)) return;
+    if (guardBlacklist(i)) return;
     return i.reply({ content: '**Wie zet je op de blacklist?** Kies een speler:', components: [pickUser('bp_add_user', 'Kies een speler…')], flags: E });
   },
 });
 components.push({
   match: (id) => id === 'bp_add_user',
   async execute(i) {
-    if (guard(i)) return;
+    if (guardBlacklist(i)) return;
     const user = i.users.first();
     if (!user || user.bot) return i.update({ content: 'Je kunt geen bots blacklisten. Kies een speler:', components: [pickUser('bp_add_user', 'Kies een speler…')] });
     if (db.isBlacklisted(user.id)) return i.update({ content: `${user} staat al op de blacklist.`, components: [] });
@@ -133,7 +135,7 @@ components.push({
 components.push({
   match: (id) => id.startsWith('bp_add_modal:'),
   async execute(i, client) {
-    if (guard(i)) return;
+    if (guardBlacklist(i)) return;
     const user = await client.users.fetch(i.customId.split(':')[1]).catch(() => null);
     if (!user) return i.reply({ content: 'Speler niet gevonden.', flags: E });
     const reden = i.fields.getTextInputValue('reden').trim();
@@ -151,7 +153,7 @@ components.push({
 components.push({
   match: (id) => id === 'bp_rem',
   async execute(i) {
-    if (guard(i)) return;
+    if (guardBlacklist(i)) return;
     const list = db.getBlacklist();
     if (!list.length) return i.reply({ content: 'Er staat op dit moment niemand op de blacklist.', flags: E });
     const options = list.slice(0, 25).map((b) => ({
@@ -166,7 +168,7 @@ components.push({
 components.push({
   match: (id) => id === 'bp_rem_user',
   async execute(i, client) {
-    if (guard(i)) return;
+    if (guardBlacklist(i)) return;
     await i.deferUpdate();
     const res = await doUnblacklist(i, client, i.values[0]);
     return i.editReply({ content: res.error || res.text, components: [] });
