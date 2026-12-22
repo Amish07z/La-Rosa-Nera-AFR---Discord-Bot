@@ -247,7 +247,7 @@ async function setActief(i, on, reason, member = i.member) {
 // Leden onder Kader (geen Kader-/management-/volledige-toegang-rol) moeten hun afwezigheid laten goedkeuren door Caporegime Jefe of hoger.
 // Tot die tijd staat de afwezigheid als "wacht op goedkeuring" in het overzicht en blijven de Actief/Non-actief-rollen ongemoeid.
 const needsApproval = (m) => config.afwezigApproval !== false && !hasLevel(m, 'lead');
-const canApproveAfw = (m) => isFullAccess(m) || [...(config.managementRoleIds || []), ...(config.afwezigApproverRoleIds || [])].some((id) => id && m.roles.cache.has(id));
+const canApproveAfw = (m) => hasLevel(m, 'management') || (config.afwezigApproverRoleIds || []).some((id) => id && m.roles.cache.has(id));
 const afwKanaalKey = () => (config.channels.afwezig ? 'afwezig' : config.channels.afwezigOverzicht ? 'afwezigOverzicht' : 'logs');
 
 // Haalt het aanvraag-bericht weg (note = null) of vervangt het door een melding zonder knoppen
