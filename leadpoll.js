@@ -16,8 +16,13 @@ const { autoDismiss } = require('./gangactions');
 
 const ranks = config.ranks; // laagste -> hoogste
 const leadFrom = ranks.findIndex((r) => r.name === config.leadFromRank);
-const rankIdx = (m) => { let idx = -1; ranks.forEach((r, n) => { if (m.roles.cache.has(r.id)) idx = n; }); return idx; };
-const rankText = (n) => (ranks[n] ? `${ranks[n].emoji} **${ranks[n].name}**` : '*geen rang*');
+// Caporegime Jefe staat niet in de ladder: die telt als een halve stap boven Caporegime (promo = Consigliere, demo = Caporegime)
+const jefe = (config.extraRanks || [])[0];
+const JEFE_IDX = ranks.findIndex((r) => r.name === 'Caporegime') + 0.5;
+const ladderIdx = (m) => { let idx = -1; ranks.forEach((r, n) => { if (m.roles.cache.has(r.id)) idx = n; }); return idx; };
+const rankIdx = (m) => { const idx = ladderIdx(m); return jefe && m.roles.cache.has(jefe.id) && idx < JEFE_IDX ? JEFE_IDX : idx; };
+const rankAt = (n) => (n === JEFE_IDX ? jefe : ranks[n]);
+const rankText = (n) => (rankAt(n) ? `${rankAt(n).emoji} **${rankAt(n).name}**` : '*geen rang*');
 
 // De 3 stemmen en hun reactie. promo/demote kunnen worden doorgevoerd, neutral niet (er verandert niets).
 const KINDS = {
@@ -64,11 +69,13 @@ function plan(member, kind) {
   const cur = rankIdx(member);
   if (kind === 'neutral') return { ok: true, to: cur, text: '' };
   if (kind === 'promo') {
-    if (cur + 1 > maxPromoIdx) return { ok: false, text: '➜ *n.v.t.*' };
-    return { ok: true, to: cur + 1, text: `➜ ${rankText(cur + 1)}` };
+    const up = Math.floor(cur) + 1;
+    if (up > maxPromoIdx) return { ok: false, text: '➜ *n.v.t.*' };
+    return { ok: true, to: up, text: `➜ ${rankText(up)}` };
   }
   if (cur <= 0) return { ok: true, to: null, dismiss: true, text: '➜ **Uit LRN**' };
-  return { ok: true, to: cur - 1, text: `➜ ${rankText(cur - 1)}` };
+  const down = Math.ceil(cur) - 1;
+  return { ok: true, to: down, text: `➜ ${rankText(down)}` };
 }
 
 // ---------- het stem-embedje per lid ----------
@@ -105,7 +112,7 @@ async function buildPayload(poll, guild) {
     '',
     `### ✅  Promotie ${naar('promo')}`,
     `### ❌  Demotie ${naar('demote')}`,
-    `### ➖  Niets doen (blijft ${ranks[cur]?.name || 'zonder rang'})`,
+    `### ➖  Niets doen (blijft ${rankAt(cur)?.name || 'zonder rang'})`,
     '',
     status,
     '-# Stem door op ✅, ❌ of ➖ onder dit bericht te klikken',
@@ -296,7 +303,7 @@ async function run(client, guild, poll, kind, i, t) {
   const up = kind === 'promo';
   const idx = p.to;
   const newRole = roleOf(guild, ranks[idx].id);
-  const oldRole = cur === -1 ? null : roleOf(guild, ranks[cur].id);
+  const oldRole = cur === -1 ? null : roleOf(guild, rankAt(cur).id);
   if (!newRole || (cur !== -1 && !oldRole)) return { ok: false, text: 'Een rang-rol uit config.js bestaat niet in deze server.' };
   const lead = roleOf(guild, config.leadRoleId);
   const wantLead = lead && leadFrom !== -1 ? idx >= leadFrom : null;
@@ -306,14 +313,14 @@ async function run(client, guild, poll, kind, i, t) {
   }
   const why = `${up ? 'Promo' : 'Demote'} via kader-stemming (doorgevoerd door ${i.user.tag})`;
   try {
-    for (const r of ranks) if (r.id !== newRole.id && m.roles.cache.has(r.id)) await m.roles.remove(r.id, why);
+    for (const r of [...ranks, ...(config.extraRanks || [])]) if (r.id !== newRole.id && m.roles.cache.has(r.id)) await m.roles.remove(r.id, why);
     if (!m.roles.cache.has(newRole.id)) await m.roles.add(newRole, why);
     const inwoner = roleOf(guild, config.inwonerRoleId);
     if (inwoner && !m.roles.cache.has(inwoner.id)) await m.roles.add(inwoner, why).catch(() => {});
     if (lc) await (lc.add ? m.roles.add(lc.role, why) : m.roles.remove(lc.role, why));
   } catch (err) { return { ok: false, text: `Rollen aanpassen mislukt: ${err.message}` }; }
 
-  const oldName = ranks[cur]?.name || 'geen rang';
+  const oldName = rankAt(cur)?.name || 'geen rang';
   const leadText = lc ? `\n**Leiding-rol:** ${lc.add ? '➕' : '➖'} ${lc.role}` : '';
   const e = up
     ? embed('📈 Promotie', `${m} is gepromoveerd!\n\n**${oldName}** ➜ ${newRole}${leadText}\n**Door:** ${door}\n${stemming}\n**Reden:** ${reden}`, config.logColor)
@@ -368,7 +375,7 @@ async function buildOverview(client, guild) {
     const t = tally(p.votes || {}, await electorate(guild, p.targetId));
     const cur = rankIdx(m);
     for (const u of t.open) missing.set(u, (missing.get(u) || 0) + 1);
-    const kop = cur !== vorigeRang ? `### ${ranks[cur] ? `${ranks[cur].emoji} ${ranks[cur].name}` : 'Geen rang'}\n` : '';
+    const kop = cur !== vorigeRang ? `### ${rankAt(cur) ? `${rankAt(cur).emoji} ${rankAt(cur).name}` : 'Geen rang'}\n` : '';
     vorigeRang = cur;
     const stand = KIND_KEYS.map((k) => `${KINDS[k].emoji} **${t.by[k].length}**`).join('\u2003\u2003');
     blokken.push(`${kop}<@${p.targetId}>\n${stand}\u2003\u2003⏳ **${t.open.length}**\n`);

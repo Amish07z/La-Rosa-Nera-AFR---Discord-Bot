@@ -217,13 +217,12 @@ module.exports = {
   },
 
   // Kader-stemming (/poll): voor elk ganglid een klein embedje in lead-polls waaronder het kader stemt met reacties (✅ promo, ❌ demo, ➖ neutraal)
-  // excludedRoleIds = leden met deze rangen krijgen GEEN poll-embed (El Jefe, Subjefe, Consigliere, Caporegime Jefe)
+  // excludedRoleIds = leden met deze rangen krijgen GEEN poll-embed (El Jefe, Subjefe, Consigliere)
   leadPoll: {
     excludedRoleIds: [
       '1582128984093884466', // El Jefe
       '1582129114096074793', // Subjefe
       '1582129158769872998', // Consigliere
-      '1582151632521658409', // Caporegime Jefe
     ],
   },
 
