@@ -63,11 +63,11 @@ const PARTS = {
     { id: 'naam', label: 'Naam', style: TextInputStyle.Short, max: 100 },
     { id: 'leeftijd', label: 'Leeftijd', style: TextInputStyle.Short, max: 10 },
     { id: 'discord', label: 'Discord', style: TextInputStyle.Short, max: 100 },
-    { id: 'icnaam', label: 'IC Naam (ingame naam)', style: TextInputStyle.Short, max: 100, ph: 'Je ingame naam (voornaam achternaam)' },
+    { id: 'icnaam', label: 'Ingame naam', style: TextInputStyle.Short, max: 100, ph: 'Voornaam achternaam' },
   ] },
   2: { emoji: '🕶️', title: 'Ervaring & Waarde', fields: [
-    { id: 'ervaring', label: 'Ervaring binnen de stad', style: TextInputStyle.Paragraph, max: 700, ph: 'Hoeveel ervaring heb je in de stad (FiveM/Serious RP), op welke servers, welke rollen?' },
-    { id: 'waarde', label: 'Waarde opgebouwd binnen de server', style: TextInputStyle.Paragraph, max: 700, ph: 'Welke waarde heb je opgebouwd binnen de server? (bijv. bezittingen, contacten, bedrijven)' },
+    { id: 'ervaring', label: 'Ervaring / historie (stad & servers)', style: TextInputStyle.Paragraph, max: 700, ph: 'Welke gangs en/of overheidsbanen? Je verhaal in deze stad en op andere servers.' },
+    { id: 'waarde', label: 'Waarde ingame (minimaal 3 miljoen)', style: TextInputStyle.Paragraph, max: 700, ph: 'Totale waarde + welke spullen. Upload het bewijs ook in dit ticket!' },
     { id: 'activiteit', label: 'Activiteit', style: TextInputStyle.Short, max: 100, ph: 'Hoeveel uur per dag/week ben je actief?' },
   ] },
   3: { emoji: '💼', title: 'Motivatie', fields: [
@@ -76,14 +76,15 @@ const PARTS = {
     { id: 'regels', label: 'Ken je de APV? Bans / warns / reputatie', style: TextInputStyle.Paragraph, max: 300, ph: 'Ken je de APV goed? Hoeveel ingame bans / warns / reputatie heb je?' },
   ] },
 };
-const FIELD_LABEL = { naam: 'Naam', leeftijd: 'Leeftijd', discord: 'Discord', icnaam: 'IC Naam (ingame naam)', ervaring: 'Ervaring binnen de stad', waarde: 'Waarde opgebouwd binnen de server', activiteit: 'Activiteit', waarom: 'Waarom wil je onze gang joinen', toevoeging: 'Toevoeging', regels: 'Ken je de APV goed en hoeveel ingame bans / warns / reputatie heb je' };
+const FIELD_LABEL = { naam: 'Naam', leeftijd: 'Leeftijd', discord: 'Discord', icnaam: 'Ingame naam', ervaring: 'Ervaring / historie (gangs, overheid, servers)', waarde: 'Waarde ingame (min. 3 miljoen)', activiteit: 'Activiteit', waarom: 'Waarom wil je onze gang joinen', toevoeging: 'Toevoeging', regels: 'Ken je de APV goed en hoeveel ingame bans / warns / reputatie heb je' };
 const allFilled = (t) => [1, 2, 3].every((n) => t.answers?.[n]);
 
 const introEmbed = (type, user) => embed(type.label, type.intro ? `${user}\n\n${type.intro}` : `${user} — beschrijf hieronder je vraag.`, G);
 const formEmbed = () => embed('📝 Sollicitatie Formulier',
   'Welkom bij je sollicitatie voor **La Rosa Nera**!\n\nVul de 3 delen in door op de knoppen hieronder te klikken.\n\n'
   + '👤 **Deel 1** — Wie ben je?\n🕶️ **Deel 2** — Ervaring & Waarde\n💼 **Deel 3** — Motivatie\n\n'
-  + 'Zodra je alle 3 de delen hebt ingevuld, wordt je sollicitatie automatisch naar de staff gestuurd!', G);
+  + '💰 **Eis:** je hebt minimaal **3 miljoen** aan waarde ingame.\n📸 **Bewijs:** upload in dit ticket een screenshot van je spullen.\n\n'
+  + 'Zijn alle 3 de delen ingevuld en staat je bewijs in het ticket, dan gaat je sollicitatie naar de staff.', G);
 
 // Knoppen onder het formulier. form=true: met de 3 delen; anders alleen Sluiten.
 function ticketButtons(t, form) {
@@ -196,21 +197,54 @@ components.push({
     t.answers = t.answers || {};
     t.answers[n] = Object.fromEntries(PARTS[n].fields.map((f) => [f.id, i.fields.getTextInputValue(f.id).trim()]));
     const done = allFilled(t);
-    if (done) t.submitted = true;
     db.setTicket(i.channel.id, t);
 
-    const type = typeOf(t.type);
     await i.update({ components: ticketButtons(t, true) });
     if (!done) return i.followUp({ content: `✅ Deel ${n} opgeslagen. Vul de andere delen ook in.`, flags: E });
 
-    const lead = leadPing() ? `${leadPing()} ` : '';
+    if (await submitApplication(i, client, t)) return i.followUp({ content: '✅ Je sollicitatie is volledig ingevuld en naar de staff gestuurd!', flags: E });
     await i.channel.send({
-      content: `${lead}📢 **Een nieuwe sollicitatie is volledig ingevuld!**`,
-      embeds: [solEmbed(t, t.userId)], components: [reviewButtons()],
-      allowedMentions: { parse: ['roles'] },
+      content: `<@${t.userId}> 📸 **Nog één stap:** upload hier een screenshot van je spullen (minimaal 3 miljoen aan waarde) en klik daarna op de knop.`,
+      components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sol_submit').setLabel('Bewijs geüpload, versturen').setEmoji('📤').setStyle(ButtonStyle.Danger))],
+      allowedMentions: { users: [t.userId] },
     });
-    logAction(client, i, '📝 Sollicitatie ingevuld', `${i.user} vulde de sollicitatie volledig in (${i.channel}).`);
-    return i.followUp({ content: '✅ Je sollicitatie is volledig ingevuld en naar de staff gestuurd!', flags: E });
+  },
+});
+
+// Het nieuwste bericht van de sollicitant met een afbeelding, video of bestand (of null)
+async function findProof(channel, userId) {
+  const msgs = await channel.messages.fetch({ limit: 100 }).catch(() => null);
+  return msgs?.find((m) => m.author.id === userId && m.attachments.size > 0) || null;
+}
+
+// Stuurt de sollicitatie naar de staff, maar alleen als het bewijs in het ticket staat. Geeft true terug als dat gelukt is.
+async function submitApplication(i, client, t) {
+  const proof = await findProof(i.channel, t.userId);
+  if (!proof || t.submitted) return false;
+  t.submitted = true;
+  db.setTicket(i.channel.id, t);
+  const lead = leadPing() ? `${leadPing()} ` : '';
+  await i.channel.send({
+    content: `${lead}📢 **Een nieuwe sollicitatie is volledig ingevuld!**\n📸 Bewijs van spullen: ${proof.url}`,
+    embeds: [solEmbed(t, t.userId)], components: [reviewButtons()],
+    allowedMentions: { parse: ['roles'] },
+  });
+  logAction(client, i, '📝 Sollicitatie ingevuld', `${i.user} vulde de sollicitatie volledig in (${i.channel}).`);
+  return true;
+}
+
+components.push({
+  match: (id) => id === 'sol_submit',
+  async execute(i, client) {
+    const t = getTicket(i.channel);
+    if (!t) return notTicket(i);
+    if (i.user.id !== t.userId) return i.reply({ content: 'Alleen de sollicitant kan dit versturen.', flags: E });
+    if (t.submitted) return i.reply({ content: 'Je sollicitatie is al verstuurd.', flags: E });
+    if (!allFilled(t)) return i.reply({ content: 'Vul eerst alle 3 de delen in.', flags: E });
+    await i.deferReply({ flags: E });
+    if (!(await submitApplication(i, client, t))) return i.editReply('⛔ Ik zie nog geen bewijs. Upload eerst een screenshot van je spullen in dit ticket.');
+    await i.message.edit({ components: [] }).catch(() => {});
+    return i.editReply('✅ Je sollicitatie is naar de staff gestuurd!');
   },
 });
 
