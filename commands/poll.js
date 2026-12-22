@@ -15,7 +15,7 @@ commands.push({
     const user = i.options.getUser('lid');
     if (user) {
       const m = await i.guild.members.fetch(user.id).catch(() => null);
-      if (!m || !leadpoll.eligible(m)) return i.editReply({ content: `⛔ ${user} krijgt geen poll-embed (geen ganglid, of een uitgesloten rang zoals El Jefe, Subjefe, Consigliere of Caporegime Jefe).` });
+      if (!m || !leadpoll.eligible(m)) return i.editReply({ content: `⛔ ${user} krijgt geen poll-embed (geen ganglid, of een uitgesloten rang zoals El Jefe, Subjefe of Consigliere).` });
     }
     try {
       const r = await leadpoll.sync(client, i.guild, {
