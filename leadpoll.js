@@ -380,20 +380,16 @@ async function onButton(i, client) {
   } finally { busy.delete(targetId); }
 }
 
-// ---------- /overzicht: compact schema van alle stemmen ----------
+// ---------- /overzicht: wat is klaar en wie moet nog stemmen (1 embedje, onderaan) ----------
 const shortName = (guild, uid) => (stripPrefix(guild.members.cache.get(uid)?.displayName || uid).trim().split(/\s+/)[0] || uid).slice(0, 14);
 async function buildOverview(client, guild) {
   const list = Object.values(polls()).map((p) => ({ p, m: guild.members.cache.get(p.targetId) })).filter((x) => x.m)
     .sort((a, b) => (rankIdx(b.m) - rankIdx(a.m)) || shortName(guild, a.p.targetId).localeCompare(shortName(guild, b.p.targetId)));
   const missing = new Map(); // kaderlid -> aantal leden waar nog niet over gestemd is
-  const klaar = [], blokken = [];
+  const klaar = [];
   for (const { p, m } of list) {
     const t = tally(p.votes || {}, await electorate(guild, p.targetId));
-    const cur = rankIdx(m);
     for (const u of t.open) missing.set(u, (missing.get(u) || 0) + 1);
-    const kop = `### ${rankAt(cur) ? `${rankAt(cur).emoji} ${rankAt(cur).name}` : 'Geen rang'}\n`;
-    const stand = KIND_KEYS.map((k) => `${KINDS[k].emoji} **${t.by[k].length}**`).join('\u2003\u2003');
-    blokken.push({ kop, tekst: `<@${p.targetId}>\n${stand}\u2003\u2003⏳ **${t.open.length}**\n` });
     if (t.unanimousKind && t.unanimousKind !== 'neutral') klaar.push(`${KINDS[t.unanimousKind].emoji} <@${p.targetId}> ${plan(m, t.unanimousKind).text}`);
   }
   const miss = [...missing.entries()].sort((a, b) => b[1] - a[1]).map(([u, n]) => `<@${u}> — nog **${n}** ${n === 1 ? 'lid' : 'leden'}`);
@@ -407,17 +403,7 @@ async function buildOverview(client, guild) {
     '## 🟢 Klaar om door te voeren', kort(klaar, 'Nog niemand'), '',
     '## ⏳ Wie moet nog stemmen?', kort(miss, 'Iedereen heeft gestemd 🎉'),
   ];
-  const uitleg = '✅ promotie\u2003❌ demotie\u2003➖ niets doen\u2003⏳ nog niet gestemd\n\n';
-  const embeds = [embed('🗳️ Overzicht kader-stemming', head.join('\n'), config.logColor)];
-  // Kleine blokken (max 8 leden per bericht): Discord kapt een vol embed met veel emoji's en namen soms af
-  const PER = 8;
-  const delen = Math.ceil(blokken.length / PER);
-  for (let d = 0; d < delen; d++) {
-    let vorige = null;
-    const tekst = blokken.slice(d * PER, (d + 1) * PER).map((b) => { const kop = b.kop !== vorige ? b.kop : ''; vorige = b.kop; return kop + b.tekst; }).join('\n');
-    embeds.push(embed(`📋 Stand per lid (${d + 1}/${delen})`, `${d === 0 ? uitleg : ''}${tekst}`, config.color).setFooter(null).setTimestamp(null));
-  }
-  return embeds;
+  return [embed('🗳️ Overzicht kader-stemming', head.join('\n'), config.logColor)];
 }
 // Verwijdert het oude overzicht (indien aanwezig) en plaatst een nieuw in `ch`.
 let overviewLock = Promise.resolve();
