@@ -71,13 +71,7 @@ function plan(member, kind) {
   return { ok: true, to: cur - 1, text: `➜ ${rankText(cur - 1)}` };
 }
 
-// ---------- het (kleine) embedje ----------
-const mentions = (ids, limit = 150) => {
-  let out = '', n = 0;
-  for (const uid of ids) { const t = `<@${uid}> `; if ((out + t).length > limit) break; out += t; n++; }
-  return out.trim() + (n < ids.length ? ` …+${ids.length - n}` : '');
-};
-
+// ---------- het stem-embedje per lid ----------
 // Rang veranderd sinds de stemmen? Dan zijn ze niet meer geldig. Geeft true terug als er gereset is.
 function touch(poll, member) {
   if (!member) return false;
@@ -92,17 +86,31 @@ async function buildPayload(poll, guild) {
   const voters = await electorate(guild, poll.targetId);
   const t = tally(poll.votes || {}, voters);
   const probe = member || { roles: { cache: { has: () => false } } };
-  const line = (kind) => {
-    const k = KINDS[kind], p = plan(probe, kind), ids = t.by[kind];
-    return `${k.emoji} **${k.label}**${p.text ? ` ${p.text}` : ''} · **${ids.length}**${ids.length ? ` — ${mentions(ids)}` : ''}`;
+  const cur = rankIdx(probe);
+  const naar = (kind) => {
+    const p = plan(probe, kind);
+    if (!p.ok) return 'niet mogelijk';
+    if (p.dismiss) return '**uit LRN**';
+    return `naar ${rankText(p.to)}`;
   };
   const uk = t.unanimousKind;
-  const status = !t.total ? '⚠️ Geen stemgerechtigden'
-    : uk === 'neutral' ? '➖ Unaniem neutraal: geen wijziging'
-    : uk ? `✅ **Unaniem: ${KINDS[uk].long.toLowerCase()}** — klik op *Doorvoeren*`
-    : t.open.length ? `⏳ Nog **${t.open.length}** te gaan`
-    : '⚖️ Het kader is het niet eens';
-  const e = embed(null, `<@${poll.targetId}> • ${rankText(poll.rankIdx)}\n${KIND_KEYS.map(line).join('\n')}\n${status}`, uk && uk !== 'neutral' ? config.logColor : config.color)
+  const status = !t.total ? '⚠️ Niemand mag hierover stemmen'
+    : uk === 'neutral' ? '➖ Iedereen is neutraal: er verandert niets'
+    : uk ? `🟢 **Iedereen is het eens: ${KINDS[uk].long.toLowerCase()}**\nKlik hieronder op *Doorvoeren*`
+    : t.open.length ? `⏳ Gestemd: **${t.total - t.open.length} van ${t.total}**`
+    : '⚖️ Iedereen heeft gestemd, maar het kader is het niet eens';
+  const tekst = [
+    `## <@${poll.targetId}>`,
+    `Huidige rang: ${rankText(poll.rankIdx)}`,
+    '',
+    `### ✅  Promotie ${naar('promo')}`,
+    `### ❌  Demotie ${naar('demote')}`,
+    `### ➖  Niets doen (blijft ${ranks[cur]?.name || 'zonder rang'})`,
+    '',
+    status,
+    '-# Stem door op ✅, ❌ of ➖ onder dit bericht te klikken',
+  ].join('\n');
+  const e = embed(null, tekst, uk && uk !== 'neutral' ? config.logColor : config.color)
     .setFooter(null).setTimestamp(null);
   const components = [];
   if (uk && uk !== 'neutral' && plan(probe, uk).ok) {
@@ -141,6 +149,7 @@ async function ensureMessage(client, poll) {
     if (!sent) return null;
     poll.channelId = sent.channelId; poll.messageId = sent.id; db.save();
     await ensureReactions(sent);
+    scheduleBottom(client); // nieuw embed staat onder het overzicht: overzicht weer naar beneden
     return sent;
   } finally { busyMsg.delete(poll.targetId); }
 }
@@ -227,7 +236,11 @@ async function sync(client, guild, { onlyId = null, progress = null } = {}) {
       if (!m || !eligible(m)) { await removePoll(client, poll); res.removed++; }
     }
   }
-  scheduleOverview(client);
+  // Overzicht altijd helemaal onderaan, onder alle stem-embeds
+  if (!onlyId || res.created) {
+    clearTimeout(overviewTimer); clearTimeout(bottomTimer);
+    if (Object.keys(polls()).length) await replaceOverview(client, guild, ch).catch((err) => console.error('Overzicht plaatsen mislukt:', err.message));
+  } else scheduleOverview(client);
   return res;
 }
 
@@ -349,33 +362,45 @@ async function buildOverview(client, guild) {
   const list = Object.values(polls()).map((p) => ({ p, m: guild.members.cache.get(p.targetId) })).filter((x) => x.m)
     .sort((a, b) => (rankIdx(b.m) - rankIdx(a.m)) || shortName(guild, a.p.targetId).localeCompare(shortName(guild, b.p.targetId)));
   const missing = new Map(); // kaderlid -> aantal leden waar nog niet over gestemd is
-  const klaar = [], lines = [];
+  const klaar = [], blokken = [];
+  let vorigeRang = null;
   for (const { p, m } of list) {
-    const voters = await electorate(guild, p.targetId);
-    const t = tally(p.votes || {}, voters);
-    const name = `${ranks[rankIdx(m)]?.emoji || '▫️'} **${shortName(guild, p.targetId)}**`;
-    // Alleen aantallen (geen namen): ✅ voor · ❌ tegen · ➖ neutraal · ⏳ nog niet gestemd
-    const parts = KIND_KEYS.map((k) => `${KINDS[k].emoji} **${t.by[k].length}**`);
-    parts.push(`⏳ **${t.open.length}**`);
+    const t = tally(p.votes || {}, await electorate(guild, p.targetId));
+    const cur = rankIdx(m);
     for (const u of t.open) missing.set(u, (missing.get(u) || 0) + 1);
-    lines.push(`${name} — ${parts.join(' · ')}`);
-    if (t.unanimousKind && t.unanimousKind !== 'neutral') klaar.push(`${KINDS[t.unanimousKind].emoji} ${name} ${plan(m, t.unanimousKind).text}`);
+    const kop = cur !== vorigeRang ? `### ${ranks[cur] ? `${ranks[cur].emoji} ${ranks[cur].name}` : 'Geen rang'}\n` : '';
+    vorigeRang = cur;
+    const stand = KIND_KEYS.map((k) => `${KINDS[k].emoji} **${t.by[k].length}**`).join('\u2003\u2003');
+    blokken.push(`${kop}<@${p.targetId}>\n${stand}\u2003\u2003⏳ **${t.open.length}**\n`);
+    if (t.unanimousKind && t.unanimousKind !== 'neutral') klaar.push(`${KINDS[t.unanimousKind].emoji} <@${p.targetId}> ${plan(m, t.unanimousKind).text}`);
   }
-  const legenda = `${KIND_KEYS.map((k) => `${KINDS[k].emoji} ${KINDS[k].long.toLowerCase()}`).join('  ')}  ⏳ nog niet gestemd (aantal)`;
-  const head = [`**${list.length}** leden • ${legenda}`, '', `**🟢 Klaar om door te voeren**\n${klaar.length ? klaar.join('\n') : '— niemand (nog)'}`];
-  const miss = [...missing.entries()].sort((a, b) => b[1] - a[1]).map(([u, n]) => `${shortName(guild, u)} **${n}**`);
-  head.push('', `**⏳ Nog te stemmen per kaderlid**\n${miss.length ? miss.join(' · ') : 'Iedereen is klaar 🎉'}`);
-
-  const embeds = [embed('🗳️ Kader-stemmingen • overzicht', head.join('\n'), config.logColor)];
-  // De regels per lid verdelen over embeds van max ~3800 tekens
-  let chunk = '', idx = 0;
-  const flush = () => { if (chunk) { embeds.push(embed(idx++ === 0 ? '📋 Stemmen per lid' : null, chunk.trim(), config.color).setFooter(null).setTimestamp(null)); chunk = ''; } };
-  for (const l of lines) { if ((chunk + l).length > 3800) flush(); chunk += l + '\n'; }
-  flush();
+  const miss = [...missing.entries()].sort((a, b) => b[1] - a[1]).map(([u, n]) => `<@${u}> — nog **${n}** ${n === 1 ? 'lid' : 'leden'}`);
+  const kort = (regels, leeg) => {
+    let out = '', n = 0;
+    for (const r of regels) { if ((out + r).length > 1600) break; out += `${r}\n`; n++; }
+    return out ? `${out}${n < regels.length ? `…en nog ${regels.length - n}` : ''}` : leeg;
+  };
+  const head = [
+    '## 🟢 Klaar om door te voeren', kort(klaar, 'Nog niemand'), '',
+    '## ⏳ Wie moet nog stemmen?', kort(miss, 'Iedereen heeft gestemd 🎉'),
+  ];
+  const uitleg = '✅ promotie\u2003❌ demotie\u2003➖ niets doen\u2003⏳ nog niet gestemd\n\n';
+  const embeds = [embed('🗳️ Overzicht kader-stemming', head.join('\n'), config.logColor)];
+  // De leden verdelen over embeds van max ~3800 tekens
+  let chunk = uitleg, idx = 0;
+  const flush = () => { embeds.push(embed(idx++ === 0 ? '📋 Stand per lid' : null, chunk.trim(), config.color).setFooter(null).setTimestamp(null)); chunk = ''; };
+  for (const b of blokken) { if ((chunk + b).length > 3800) flush(); chunk += `${b}\n`; }
+  if (chunk.trim()) flush();
   return embeds;
 }
 // Verwijdert het oude overzicht (indien aanwezig) en plaatst een nieuw in `ch`.
-async function replaceOverview(client, guild, ch) {
+let overviewLock = Promise.resolve();
+function replaceOverview(client, guild, ch) {
+  const job = overviewLock.then(() => doReplaceOverview(client, guild, ch));
+  overviewLock = job.catch(() => {});
+  return job;
+}
+async function doReplaceOverview(client, guild, ch) {
   const old = db.data.pollOverview;
   if (old?.channelId) {
     const oc = await client.channels.fetch(old.channelId).catch(() => null);
@@ -383,7 +408,7 @@ async function replaceOverview(client, guild, ch) {
   }
   const embeds = await buildOverview(client, guild);
   const ids = [];
-  for (let n = 0; n < embeds.length; n += 10) { const msg = await ch.send({ embeds: embeds.slice(n, n + 10) }); ids.push(msg.id); }
+  for (const e of embeds) { const msg = await ch.send({ embeds: [e] }); ids.push(msg.id); }
   db.data.pollOverview = { channelId: ch.id, messageIds: ids }; db.save();
   return ids;
 }
@@ -416,7 +441,7 @@ async function refreshOverview(client) {
       if (!Object.keys(polls()).length) continue;
       const embeds = await buildOverview(client, guild);
       const groups = [];
-      for (let n = 0; n < embeds.length; n += 10) groups.push(embeds.slice(n, n + 10));
+      for (const e of embeds) groups.push([e]);
       let ok = groups.length === (cur.messageIds || []).length;
       for (let n = 0; ok && n < groups.length; n++) {
         const msg = await ch.messages.edit(cur.messageIds[n], { embeds: groups[n] }).catch(() => null);
@@ -433,6 +458,18 @@ function scheduleOverview(client, ms = 1500) {
   if (!db.data.pollOverview?.channelId) return;
   clearTimeout(overviewTimer);
   overviewTimer = setTimeout(() => refreshOverview(client), ms);
+}
+
+// Zet een bestaand overzicht opnieuw onderaan het kanaal (gebundeld)
+let bottomTimer = null;
+function scheduleBottom(client, ms = 4000) {
+  if (!db.data.pollOverview?.channelId) return;
+  clearTimeout(bottomTimer);
+  bottomTimer = setTimeout(async () => {
+    const guild = client.guilds.cache.get(config.guildId);
+    const ch = await pollChannel(client);
+    if (guild && ch) await replaceOverview(client, guild, ch).catch((err) => console.error('Overzicht verplaatsen mislukt:', err.message));
+  }, ms);
 }
 
 // ---------- events ----------
@@ -507,7 +544,7 @@ function init(client) {
 }
 function destroy(client) {
   for (const [ev, fn] of listeners) client.removeListener(ev, fn);
-  clearTimeout(overviewTimer); listeners = []; timers.forEach((t) => { clearTimeout(t); clearInterval(t); }); timers = [];
+  clearTimeout(overviewTimer); clearTimeout(bottomTimer); listeners = []; timers.forEach((t) => { clearTimeout(t); clearInterval(t); }); timers = [];
 }
 
 module.exports = { init, destroy, sync, refreshAllPolls, postOverview, refreshOverview, buildOverview, onButton, eligible, PREFIX, KINDS, plan, tally };
