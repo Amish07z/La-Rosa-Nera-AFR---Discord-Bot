@@ -218,7 +218,13 @@ async function reconcile(client, poll) {
 
 // ---------- /poll: embeds voor alle gangleden aanmaken of bijwerken ----------
 // onlyId = alleen dit lid. Geeft { created, refreshed, removed, failed } terug.
-async function sync(client, guild, { onlyId = null, progress = null } = {}) {
+let syncLock = Promise.resolve();
+function sync(client, guild, opts) {
+  const job = syncLock.then(() => doSync(client, guild, opts));
+  syncLock = job.catch(() => {});
+  return job;
+}
+async function doSync(client, guild, { onlyId = null, progress = null } = {}) {
   const ch = await pollChannel(client);
   if (!ch) throw new Error('Ik kan het lead-polls kanaal niet vinden (check `channels.leadPolls` in config.js en de bot-rechten).');
   await loadMembers(guild, true);
@@ -381,15 +387,13 @@ async function buildOverview(client, guild) {
     .sort((a, b) => (rankIdx(b.m) - rankIdx(a.m)) || shortName(guild, a.p.targetId).localeCompare(shortName(guild, b.p.targetId)));
   const missing = new Map(); // kaderlid -> aantal leden waar nog niet over gestemd is
   const klaar = [], blokken = [];
-  let vorigeRang = null;
   for (const { p, m } of list) {
     const t = tally(p.votes || {}, await electorate(guild, p.targetId));
     const cur = rankIdx(m);
     for (const u of t.open) missing.set(u, (missing.get(u) || 0) + 1);
-    const kop = cur !== vorigeRang ? `### ${rankAt(cur) ? `${rankAt(cur).emoji} ${rankAt(cur).name}` : 'Geen rang'}\n` : '';
-    vorigeRang = cur;
+    const kop = `### ${rankAt(cur) ? `${rankAt(cur).emoji} ${rankAt(cur).name}` : 'Geen rang'}\n`;
     const stand = KIND_KEYS.map((k) => `${KINDS[k].emoji} **${t.by[k].length}**`).join('\u2003\u2003');
-    blokken.push(`${kop}<@${p.targetId}>\n${stand}\u2003\u2003⏳ **${t.open.length}**\n`);
+    blokken.push({ kop, tekst: `<@${p.targetId}>\n${stand}\u2003\u2003⏳ **${t.open.length}**\n` });
     if (t.unanimousKind && t.unanimousKind !== 'neutral') klaar.push(`${KINDS[t.unanimousKind].emoji} <@${p.targetId}> ${plan(m, t.unanimousKind).text}`);
   }
   const miss = [...missing.entries()].sort((a, b) => b[1] - a[1]).map(([u, n]) => `<@${u}> — nog **${n}** ${n === 1 ? 'lid' : 'leden'}`);
@@ -399,16 +403,20 @@ async function buildOverview(client, guild) {
     return out ? `${out}${n < regels.length ? `…en nog ${regels.length - n}` : ''}` : leeg;
   };
   const head = [
+    `**${list.length}** leden in de poll`, '',
     '## 🟢 Klaar om door te voeren', kort(klaar, 'Nog niemand'), '',
     '## ⏳ Wie moet nog stemmen?', kort(miss, 'Iedereen heeft gestemd 🎉'),
   ];
   const uitleg = '✅ promotie\u2003❌ demotie\u2003➖ niets doen\u2003⏳ nog niet gestemd\n\n';
   const embeds = [embed('🗳️ Overzicht kader-stemming', head.join('\n'), config.logColor)];
-  // De leden verdelen over embeds van max ~3800 tekens
-  let chunk = uitleg, idx = 0;
-  const flush = () => { embeds.push(embed(idx++ === 0 ? '📋 Stand per lid' : null, chunk.trim(), config.color).setFooter(null).setTimestamp(null)); chunk = ''; };
-  for (const b of blokken) { if ((chunk + b).length > 3800) flush(); chunk += `${b}\n`; }
-  if (chunk.trim()) flush();
+  // Kleine blokken (max 8 leden per bericht): Discord kapt een vol embed met veel emoji's en namen soms af
+  const PER = 8;
+  const delen = Math.ceil(blokken.length / PER);
+  for (let d = 0; d < delen; d++) {
+    let vorige = null;
+    const tekst = blokken.slice(d * PER, (d + 1) * PER).map((b) => { const kop = b.kop !== vorige ? b.kop : ''; vorige = b.kop; return kop + b.tekst; }).join('\n');
+    embeds.push(embed(`📋 Stand per lid (${d + 1}/${delen})`, `${d === 0 ? uitleg : ''}${tekst}`, config.color).setFooter(null).setTimestamp(null));
+  }
   return embeds;
 }
 // Verwijdert het oude overzicht (indien aanwezig) en plaatst een nieuw in `ch`.
@@ -501,9 +509,14 @@ function init(client) {
   const later = new Map();
   const debounce = (key, fn, ms) => { clearTimeout(later.get(key)); later.set(key, setTimeout(fn, ms)); };
 
-  // Embed verwijderd (ook via /purge of bulk delete)? Terugzetten.
-  on(client, Events.MessageDelete, (msg) => { const p = byMessage(msg.id); if (p) setTimeout(() => ensureMessage(client, p), 1500); });
-  on(client, Events.MessageBulkDelete, (msgs) => { for (const mid of msgs.keys()) { const p = byMessage(mid); if (p) setTimeout(() => ensureMessage(client, p), 1500); } });
+  // Embed verwijderd (ook via purge) of nieuw ganglid: na een paar seconden rust alles controleren.
+  // sync() werkt van hoogste naar laagste rang, plaatst wat ontbreekt en zet het overzicht onderaan.
+  const herstel = () => debounce('herstel', async () => {
+    const guild = client.guilds.cache.get(config.guildId);
+    if (guild && Object.keys(polls()).length) await sync(client, guild).catch((err) => console.error('Polls herstellen mislukt:', err.message));
+  }, 5000);
+  on(client, Events.MessageDelete, (msg) => { if (byMessage(msg.id)) herstel(); });
+  on(client, Events.MessageBulkDelete, (msgs) => { if ([...msgs.keys()].some(byMessage)) herstel(); });
 
   // Stemmen via reacties
   const onReaction = async (reaction, user, added) => {
@@ -539,6 +552,7 @@ function init(client) {
     if (b.guild.id !== config.guildId) return;
     const poll = polls()[b.id];
     if (poll) debounce(`m${b.id}`, () => (eligible(b) ? refreshMessage(client, poll) : removePoll(client, poll)), 2500);
+    else if (eligible(b)) herstel(); // nieuw ganglid: embed erbij
     // Kader-rol erbij/eraf: stemgerechtigden veranderen, dus alle embeds opnieuw tonen
     if (!a.partial && isKader(a) !== isKader(b)) {
       debounce('kader', async () => { for (const p of Object.values(polls())) await refreshMessage(client, p); }, 3000);
@@ -556,6 +570,7 @@ function init(client) {
     timers.push(setTimeout(async () => {
       await checkAll();
       for (const p of Object.values(polls())) { await reconcile(client, p).catch(() => {}); await refreshMessage(client, p).catch(() => {}); }
+      herstel(); // leden die erbij kwamen terwijl de bot uit stond
     }, 10000));
     timers.push(setInterval(checkAll, 5 * 60 * 1000));
   });
