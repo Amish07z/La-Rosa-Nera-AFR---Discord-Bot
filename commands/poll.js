@@ -15,14 +15,14 @@ commands.push({
     const user = i.options.getUser('lid');
     if (user) {
       const m = await i.guild.members.fetch(user.id).catch(() => null);
-      if (!m || !leadpoll.eligible(m)) return i.editReply({ content: `⛔ ${user} krijgt geen poll-embed (geen ganglid, of een uitgesloten rang zoals El Jefe, Subjefe of Consigliere).` });
+      if (!m || !leadpoll.eligible(m)) return i.editReply({ content: `⛔ ${user} krijgt geen poll-embed (geen ganglid, OWC, of Consigliere en hoger).` });
     }
     try {
       const r = await leadpoll.sync(client, i.guild, {
         onlyId: user?.id || null,
         progress: (n, total) => i.editReply({ content: `⏳ Bezig… ${n}/${total} gangleden` }),
       });
-      return i.editReply({ content: `✅ Klaar. **${r.created}** nieuwe embeds geplaatst, **${r.refreshed}** bijgewerkt${r.removed ? `, **${r.removed}** opgeruimd (geen ganglid meer)` : ''}${r.failed ? `, ⚠️ **${r.failed}** mislukt (zie console)` : ''}.` });
+      return i.editReply({ content: `✅ Klaar. ${user ? '' : `Gevonden met de La Rosa Nera-rol: **${r.gang}**, waarvan **${r.uitgesloten}** uitgesloten (Consigliere+ of OWC).\n`}**${r.created}** nieuwe embeds geplaatst, **${r.refreshed}** bijgewerkt${r.removed ? `, **${r.removed}** opgeruimd (geen ganglid meer)` : ''}${r.failed ? `, ⚠️ **${r.failed}** mislukt (zie console)` : ''}.` });
     } catch (err) {
       return i.editReply({ content: `⛔ ${err.message}` });
     }
