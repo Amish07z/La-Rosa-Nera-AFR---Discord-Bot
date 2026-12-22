@@ -123,7 +123,9 @@ components.push({
     await i.deferReply({ flags: E });
 
     const allow = [P.ViewChannel, P.SendMessages, P.ReadMessageHistory, P.AttachFiles, P.EmbedLinks];
-    const staffIds = [...config.staffRoleIds, ...config.managementRoleIds, config.leadRoleId].filter((id) => id && i.guild.roles.cache.has(id));
+    const kaderPos = i.guild.roles.cache.get(config.leadRoleId)?.position;
+    const hoger = kaderPos === undefined ? [] : i.guild.roles.cache.filter((r) => !r.managed && r.position > kaderPos).map((r) => r.id);
+    const staffIds = [...new Set([...config.staffRoleIds, ...config.managementRoleIds, config.leadRoleId, ...hoger])].filter((id) => id && i.guild.roles.cache.has(id));
     const overwrites = [
       { id: i.guild.id, deny: [P.ViewChannel] },
       { id: i.user.id, allow },

@@ -13,7 +13,13 @@ const ranks = config.ranks; // laagste -> hoogste
 const isAdmin = (i) => i.guild.ownerId === i.user.id || (config.antinukeAdminIds || []).includes(i.user.id);
 const rankIdx = (m) => { let idx = -1; ranks.forEach((r, n) => { if (m.roles.cache.has(r.id)) idx = n; }); return idx; };
 // Eigenaar/admins, en leiding zonder rang-rol (bijv. de rollen *, -- of LRN Lead zonder rang) tellen als "boven alle rangen"
-const myIdx = (i) => (isAdmin(i) || (rankIdx(i.member) === -1 && hasLevel(i.member, 'management')) ? 999 : rankIdx(i.member));
+// Caporegime Jefe staat niet in de ladder: die telt als net boven Caporegime (en niet als "boven alle rangen")
+const jefeIdx = (m) => ((config.extraRanks || []).some((r) => m.roles.cache.has(r.id)) ? ranks.findIndex((r) => r.name === 'Caporegime') + 1 : -1);
+const myIdx = (i) => {
+  if (isAdmin(i)) return 999;
+  const idx = Math.max(rankIdx(i.member), jefeIdx(i.member));
+  return idx === -1 && hasLevel(i.member, 'management') ? 999 : idx;
+};
 const rankRole = (i, n) => i.guild.roles.cache.get(ranks[n].id);
 
 async function getMember(i, user) {
@@ -397,11 +403,11 @@ commands.push({
   },
 });
 
-// Knop "Porto aanpassen": zelfde rechten als /portochange (staff = Kader of Consigliere en hoger)
+// Knop "Porto aanpassen": zelfde rechten als /portochange (staff = Kader of Caporegime Jefe en hoger)
 components.push({
   match: (id) => id === 'porto_change',
   async execute(i) {
-    if (!hasLevel(i.member, 'staff')) return deny(i, 'Alleen het Kader of Consigliere en hoger kan de porto aanpassen.');
+    if (!hasLevel(i.member, 'staff')) return deny(i, 'Alleen het Kader of Caporegime Jefe en hoger kan de porto aanpassen.');
     const input = new TextInputBuilder().setCustomId('freq').setLabel('Nieuwe frequentie').setStyle(TextInputStyle.Short)
       .setRequired(true).setMaxLength(20).setPlaceholder('bijv. 642');
     const cur = db.data.porto?.frequentie;
@@ -412,7 +418,7 @@ components.push({
 components.push({
   match: (id) => id === 'porto_modal',
   async execute(i, client) {
-    if (!hasLevel(i.member, 'staff')) return deny(i, 'Alleen het Kader of Consigliere en hoger kan de porto aanpassen.');
+    if (!hasLevel(i.member, 'staff')) return deny(i, 'Alleen het Kader of Caporegime Jefe en hoger kan de porto aanpassen.');
     const freq = i.fields.getTextInputValue('freq').trim();
     if (!PORTO_RE.test(freq)) return deny(i, 'Ongeldige frequentie. Gebruik alleen cijfers/letters, bijv. `642`.');
     await i.deferReply({ flags: E });
