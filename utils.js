@@ -31,6 +31,7 @@ function hasRoleOrHigher(member, roleIds) {
   const min = Math.min(...positions);
   return member.roles.cache.some((r) => !r.managed && r.position > min);
 }
+const isGangExcluded = (member) => (config.gangExcludedRoleIds || []).some((id) => member.roles.cache.has(id));
 const isKaderOrHigher = (member) => hasRoleOrHigher(member, [config.leadRoleId, ...(config.kaderRoleIds || [])]);
 
 function hasLevel(member, level) {
@@ -239,4 +240,4 @@ const fmtLeft = (ms) => {
 };
 const idFromInput = (s) => { const id = String(s || '').trim().replace(/[<@!>]/g, ''); return /^\d{15,25}$/.test(id) ? id : null; };
 
-module.exports = { hasRoleOrHigher, isKaderOrHigher, accessFor, canUseCommand, requiredText, permNeeded, hasDiscordPerms, isDismissedMember, isFullAccess, getBans, invalidateBans, getTimedOut, fmtLeft, idFromInput, addZicht, addZichtPrive, vis, E, hasLevel, levelName, embed, sendToChannel, logAction, logEmbed, dateNL, setGangNick, stripPrefix, announce, appealLine, dm, markDm, recentlyDmed, outranks, canManageRole };
+module.exports = { isGangExcluded, hasRoleOrHigher, isKaderOrHigher, accessFor, canUseCommand, requiredText, permNeeded, hasDiscordPerms, isDismissedMember, isFullAccess, getBans, invalidateBans, getTimedOut, fmtLeft, idFromInput, addZicht, addZichtPrive, vis, E, hasLevel, levelName, embed, sendToChannel, logAction, logEmbed, dateNL, setGangNick, stripPrefix, announce, appealLine, dm, markDm, recentlyDmed, outranks, canManageRole };

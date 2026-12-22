@@ -218,7 +218,13 @@ module.exports = {
 
   // Kader-stemming (/poll): voor elk ganglid een klein embedje in lead-polls waaronder het kader stemt met reacties (✅ promo, ❌ demo, ➖ neutraal)
   // excludedRoleIds = leden met deze rangen krijgen GEEN poll-embed (El Jefe, Subjefe, Consigliere)
+  // Leden met deze rol tellen niet als gang-lid: niet in de polls, niet stemmen, niet in de ledenlijst/ledentelling. Hun commando-rechten blijven.
+  gangExcludedRoleIds: [
+    '1151897281348522032', // OWC
+  ],
+
   leadPoll: {
+    excludedFromRoleId: '1582129158769872998', // Consigliere: deze rol en alles daarboven krijgt geen stem-embed
     excludedRoleIds: [
       '1582128984093884466', // El Jefe
       '1582129114096074793', // Subjefe

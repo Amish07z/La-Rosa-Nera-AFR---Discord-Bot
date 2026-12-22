@@ -10,7 +10,7 @@
 const { Events, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const config = require('./config');
 const db = require('./db');
-const { hasLevel, isKaderOrHigher, embed, E, dm, canManageRole, sendToChannel, logAction, stripPrefix } = require('./utils');
+const { isGangExcluded, hasRoleOrHigher, hasLevel, isKaderOrHigher, embed, E, dm, canManageRole, sendToChannel, logAction, stripPrefix } = require('./utils');
 const { scheduleLedenlijst } = require('./panels');
 const { autoDismiss } = require('./gangactions');
 
@@ -35,23 +35,33 @@ const KIND_BY_EMOJI = Object.fromEntries(KIND_KEYS.map((k) => [KINDS[k].emoji, k
 
 const polls = () => (db.data.memberPolls ||= {});
 const kaderRoleIds = () => [...new Set([...(config.kaderRoleIds || []), config.leadRoleId].filter(Boolean))];
-const isKader = (member) => !!member && isKaderOrHigher(member); // Kader-rol of elke rol daarboven
+const isKader = (member) => !!member && !isGangExcluded(member) && isKaderOrHigher(member); // Kader-rol of hoger, zonder OWC
 const excludedRoleIds = () => config.leadPoll?.excludedRoleIds || [];
 const PREFIX = 'lp';
 const cid = (action, targetId, kind) => `${PREFIX}:${action}:${targetId}:${kind}`;
 
-// Wie krijgt een embed? Elk ganglid (rang of gangrol), geen bots, niet de uitgesloten rangen.
-const eligible = (m) => !m.user.bot && (rankIdx(m) !== -1 || m.roles.cache.has(config.gangRoleId)) && !excludedRoleIds().some((r) => m.roles.cache.has(r));
+// Wie krijgt een embed? Elk ganglid (rang of gangrol) onder Consigliere, geen bots, geen OWC.
+const eligible = (m) => !m.user.bot && (rankIdx(m) !== -1 || m.roles.cache.has(config.gangRoleId)) && !isGangExcluded(m)
+  && !excludedRoleIds().some((r) => m.roles.cache.has(r))
+  && !(config.leadPoll?.excludedFromRoleId && hasRoleOrHigher(m, [config.leadPoll.excludedFromRoleId]));
 const maxPromoIdx = ranks.length - 1;
 
 // ---------- wie mag stemmen? ----------
 // Iedereen met een kader-rol (geen bots), behalve het lid waar de stemming over gaat.
 let membersFetchedAt = 0;
+// Alle leden in pagina's van 1000 ophalen. Mislukt dat, dan een fout (nooit stilletjes doorgaan met een halve lijst).
 async function loadMembers(guild, force = false) {
-  if (force || Date.now() - membersFetchedAt > 5 * 60 * 1000) { membersFetchedAt = Date.now(); await guild.members.fetch().catch(() => {}); }
+  if (!force && Date.now() - membersFetchedAt <= 5 * 60 * 1000) return;
+  let after;
+  for (;;) {
+    const page = await guild.members.list({ limit: 1000, after });
+    if (page.size < 1000) break;
+    after = [...page.keys()].reduce((a, b) => (BigInt(a) > BigInt(b) ? a : b));
+  }
+  membersFetchedAt = Date.now();
 }
 async function electorate(guild, excludeId) {
-  await loadMembers(guild);
+  await loadMembers(guild).catch((err) => console.error('Leden ophalen mislukt:', err.message));
   return [...guild.members.cache.values()].filter((m) => !m.user.bot && m.id !== excludeId && isKader(m)).map((m) => m.id);
 }
 // votes = { userId: 'promo' | 'demote' | 'neutral' }. Alleen stemmen van huidige kaderleden tellen mee.
@@ -214,7 +224,8 @@ async function sync(client, guild, { onlyId = null, progress = null } = {}) {
   await loadMembers(guild, true);
   const all = [...guild.members.cache.values()];
   const want = all.filter((m) => (onlyId ? m.id === onlyId : true) && eligible(m)).sort((a, b) => rankIdx(b) - rankIdx(a));
-  const res = { created: 0, refreshed: 0, removed: 0, failed: 0 };
+  const metGangrol = all.filter((m) => !m.user.bot && m.roles.cache.has(config.gangRoleId));
+  const res = { created: 0, refreshed: 0, removed: 0, failed: 0, gang: metGangrol.length, uitgesloten: metGangrol.filter((m) => !eligible(m)).length };
   let n = 0;
   for (const m of want) {
     let poll = polls()[m.id];
@@ -257,7 +268,7 @@ async function sync(client, guild, { onlyId = null, progress = null } = {}) {
 async function refreshAllPolls(client, guild) {
   if (!Object.keys(polls()).length) return null;
   const res = { refreshed: 0, removed: 0, created: 0 };
-  await loadMembers(guild);
+  try { await loadMembers(guild); } catch (err) { console.error('Leden ophalen mislukt:', err.message); return null; } // halve lijst = niets opruimen
   const list = Object.values(polls());
   const work = list.slice();
   const worker = async () => {
@@ -340,7 +351,7 @@ async function onButton(i, client) {
   const [, action, targetId, kind] = i.customId.split(':');
   const poll = polls()[targetId];
   if (action !== 'go' || !poll || !KINDS[kind]) return reply(i, '⛔ Deze knop werkt niet meer. Gebruik `/poll` om de embeds te vernieuwen (stemmen doe je met de reacties).');
-  if (!hasLevel(i.member, 'lead')) return reply(i, '⛔ Alleen leden van het **kader** kunnen doorvoeren.'); // zelfde rechten als /poll
+  if (!hasLevel(i.member, 'lead') || isGangExcluded(i.member)) return reply(i, '⛔ Alleen leden van het **kader** kunnen doorvoeren.'); // zelfde rechten als /poll
   if (i.user.id === targetId) return reply(i, '⛔ Je kunt jezelf niet doorvoeren.');
   if (busy.has(targetId)) return reply(i, '⏳ Er wordt al iets doorgevoerd voor dit lid.');
   busy.add(targetId);

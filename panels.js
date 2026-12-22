@@ -3,7 +3,7 @@
 const config = require('./config');
 const db = require('./db');
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder } = require('discord.js');
-const { embed } = require('./utils');
+const { isGangExcluded, embed } = require('./utils');
 
 async function getChannel(client, id) {
   if (!id) return null;
@@ -487,7 +487,7 @@ async function ensureMembers(guild) {
 async function gangCount(guild) {
   await ensureMembers(guild);
   const role = guild.roles.cache.get(config.gangRoleId);
-  return role ? role.members.size : 0;
+  return role ? role.members.filter((m) => !isGangExcluded(m)).size : 0;
 }
 function fitList(items, limit = 1000) {
   let out = '', n = 0;
@@ -528,7 +528,7 @@ async function buildLedenlijst(guild) {
   const byRank = new Map(ranksAll.map((r) => [r.id, []]));
   const rankless = [];
   for (const m of guild.members.cache.values()) {
-    if (m.user.bot) continue;
+    if (m.user.bot || isGangExcluded(m)) continue;
     const rank = realRank(m, guild);
     if (rank) byRank.get(rank.id).push(m);
     else if (kaderIds().some((id) => m.roles.cache.has(id)) || m.roles.cache.has(config.gangRoleId)) rankless.push(m);
@@ -568,7 +568,7 @@ function scheduleLedenlijst(client, guild, delay = 250) {
   }, wait);
 }
 // Rollen die de ledenlijst beinvloeden (gangrol + alle rangen)
-const isLedenRole = (id) => id === config.gangRoleId || id === config.leadRoleId || (config.kaderRoleIds || []).includes(id) || config.ranks.some((r) => r.id === id) || (config.extraRanks || []).some((r) => r.id === id);
+const isLedenRole = (id) => (config.gangExcludedRoleIds || []).includes(id) || id === config.gangRoleId || id === config.leadRoleId || (config.kaderRoleIds || []).includes(id) || config.ranks.some((r) => r.id === id) || (config.extraRanks || []).some((r) => r.id === id);
 
 module.exports = {
   upsertPanel, getChannel,
