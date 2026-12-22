@@ -9,7 +9,7 @@ module.exports = {
   // Anti-nuke-admins: mogen /antinuke beheren en hebben overal toegang (ook zonder rol).
   // Vul hier de Discord-ID's van jullie eigenaars/beheerders in (de server-eigenaar heeft sowieso altijd toegang).
   antinukeAdminIds: [
-    // '123456789012345678', // naam
+    '1368042261064974457',
   ],
   // Wie ALLE anti-nuke-meldingen in de DM krijgt (los van de admin-lijst hierboven)
   antinukeDmIds: [
@@ -120,9 +120,10 @@ module.exports = {
   ],
 
   // ===== BEHEERRECHTEN =====
-  // Management = Consigliere of hoger: blacklist/ban/ticketpanel/refresh/regels/etc. (level 'management').
+  // Management = Caporegime Jefe of hoger: blacklist/ban/ticketpanel/refresh/regels/etc. (level 'management').
   // Het KADER (LRN Lead, hierboven) houdt de staff- en gang-commands (warn/mute/clear/promo/demote/ontslagen/aangenomen/poll/...), maar niet deze management-commands.
   managementRoleIds: [
+    '1582151632521658409', // Caporegime Jefe
     '1582128984093884466', // El Jefe
     '1582129114096074793', // Subjefe
     '1582129158769872998', // Consigliere

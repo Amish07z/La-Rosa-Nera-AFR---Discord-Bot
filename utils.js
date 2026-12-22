@@ -5,13 +5,13 @@ const E = MessageFlags.Ephemeral;
 
 // level: 'everyone' | 'gang' | 'staff' | 'lead' | 'management' | 'admin'
 // Toegang gaat via rollen uit config.js (geen Discord-beheerder nodig):
-//  - management = Consigliere of hoger (config.managementRoleIds: Consigliere, Subjefe, El Jefe, --, *)
+//  - management = Caporegime Jefe of hoger (config.managementRoleIds: Caporegime Jefe, Consigliere, Subjefe, El Jefe, --, *)
 //  - lead       = Kader (LRN Lead / config.kaderRoleIds) of management: de gang-commands (promo, demote, ontslagen, aangenomen, poll, ...)
 //  - staff      = Kader of management (+ config.staffRoleIds): warn/mute/clear/tickets beheren/etc.
 //  - gang       = iedereen met de gangrol of een rang
 //  - admin      = server-eigenaar, ID's in config.antinukeAdminIds of rollen in config.fullAccessRoleIds.
 // Daarnaast kan een lid een command gebruiken als zijn DISCORD-rechten daarvoor genoeg zijn (zie canUseCommand / config.permAccess).
-const LEVEL_NAMES = { gang: 'La Rosa Nera-lid (gangrol of hoger)', staff: 'Staff (Kader of Consigliere of hoger)', lead: 'Kader of Consigliere of hoger', management: 'Management (Consigliere of hoger)', admin: 'Server-eigenaar of de *-rol' };
+const LEVEL_NAMES = { gang: 'La Rosa Nera-lid (gangrol of hoger)', staff: 'Staff (Kader-rol of hoger)', lead: 'Kader of Caporegime Jefe of hoger', management: 'Management (Caporegime Jefe of hoger)', admin: 'Server-eigenaar of de *-rol' };
 const levelName = (level) => LEVEL_NAMES[level] || level;
 
 // Volledige toegang: server-eigenaar, antinukeAdminIds of een rol uit config.fullAccessRoleIds (*)
@@ -22,14 +22,24 @@ function isFullAccess(member) {
   return (config.fullAccessRoleIds || []).some((id) => id && member.roles?.cache?.has(id));
 }
 
+// Kader = de Kader-rol zelf OF elke rol die in Discord daarboven staat (bot-/boosterrollen tellen niet mee)
+function isKaderOrHigher(member) {
+  const ids = [config.leadRoleId, ...(config.kaderRoleIds || [])].filter(Boolean);
+  if (ids.some((id) => member.roles.cache.has(id))) return true;
+  const positions = ids.map((id) => member.guild.roles.cache.get(id)?.position).filter((p) => p !== undefined);
+  if (!positions.length) return false;
+  const min = Math.min(...positions);
+  return member.roles.cache.some((r) => !r.managed && r.position > min);
+}
+
 function hasLevel(member, level) {
   if (!level || level === 'everyone') return true;
   if (isFullAccess(member)) return true;
   if (level === 'admin') return false; // admin/dev-commando's: alleen volledige toegang (niet het kader)
   const has = (ids) => ids.some((id) => id && member.roles.cache.has(id));
   const isManagement = has(config.managementRoleIds || []);
-  const isKader = has([config.leadRoleId]) || has(config.kaderRoleIds || []);
-  if (level === 'management') return isManagement; // Consigliere of hoger (het Kader zelf telt hier NIET)
+  const isKader = isKaderOrHigher(member);
+  if (level === 'management') return isManagement; // Caporegime Jefe of hoger (het Kader zelf telt hier NIET)
   if (level === 'lead') return isManagement || isKader;
   if (level === 'staff') return isManagement || isKader || has(config.staffRoleIds || []);
   // gang = iedereen met de gangrol (of een rang / leiding / staff)
@@ -228,4 +238,4 @@ const fmtLeft = (ms) => {
 };
 const idFromInput = (s) => { const id = String(s || '').trim().replace(/[<@!>]/g, ''); return /^\d{15,25}$/.test(id) ? id : null; };
 
-module.exports = { accessFor, canUseCommand, requiredText, permNeeded, hasDiscordPerms, isDismissedMember, isFullAccess, getBans, invalidateBans, getTimedOut, fmtLeft, idFromInput, addZicht, addZichtPrive, vis, E, hasLevel, levelName, embed, sendToChannel, logAction, logEmbed, dateNL, setGangNick, stripPrefix, announce, appealLine, dm, markDm, recentlyDmed, outranks, canManageRole };
+module.exports = { isKaderOrHigher, accessFor, canUseCommand, requiredText, permNeeded, hasDiscordPerms, isDismissedMember, isFullAccess, getBans, invalidateBans, getTimedOut, fmtLeft, idFromInput, addZicht, addZichtPrive, vis, E, hasLevel, levelName, embed, sendToChannel, logAction, logEmbed, dateNL, setGangNick, stripPrefix, announce, appealLine, dm, markDm, recentlyDmed, outranks, canManageRole };
