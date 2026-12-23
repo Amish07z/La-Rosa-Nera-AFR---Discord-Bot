@@ -286,7 +286,7 @@ function buildAfwezig() {
     return b;
   });
   const head = `🩸 **Totaal:** ${actief} afwezig${wacht ? ` • ⏳ ${wacht} in afwachting` : ''}\n${AFW_LINE}`;
-  const foot = `\n\n${AFW_LINE}\n*Gebruik het menu hieronder om je afwezig te melden, aan te passen of te annuleren. Leden onder Kader hebben goedkeuring nodig van Caporegime Jefe of hoger.*`;
+  const foot = `\n\n${AFW_LINE}\n⚠️ **Langer dan 2 dagen afwezig? Verplicht melden, anders krijg je een sanctie.**\n\n*Gebruik het menu hieronder om je afwezig te melden, aan te passen of te annuleren. Leden onder Kader hebben goedkeuring nodig van Caporegime Jefe of hoger.*`;
   const TITLE = '🥀 La Rosa Nera Afwezigheid';
   if (!blocks.length) return [embed(TITLE, `${head}\n\n🖤 Momenteel is er niemand afwezig.${foot}`, config.darkColor)];
   const pages = []; let cur = head;
