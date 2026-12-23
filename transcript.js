@@ -1,4 +1,4 @@
-// Transcripts van tickets: direct leesbaar in Discord (in een thread onder het transcript-bericht), geen HTML-bestand.
+// Transcripts van tickets: direct leesbaar in het transcript-kanaal zelf. De HTML-kopie staat alleen als back-up op schijf.
 const fs = require('fs');
 const path = require('path');
 const { EmbedBuilder, AttachmentBuilder } = require('discord.js');
@@ -116,30 +116,32 @@ function saveLocal(fileName, html) {
   } catch (err) { console.error('Transcript lokaal opslaan mislukt:', err.message); }
 }
 
-// Plaatst samenvatting + transcript in het ticketLogs-kanaal. Geeft het samenvattingsbericht terug (of null bij mislukken).
+// Plaatst samenvatting + gesprek in het ticketLogs-kanaal. Geeft het samenvattingsbericht terug (of null bij mislukken,
+// dan blijft het ticket open zodat er niets verloren gaat).
 async function postTranscript(client, summary, msgs, channelName, meta = {}) {
   const id = config.channels.ticketLogs;
   const target = id ? await client.channels.fetch(id).catch(() => null) : null;
   if (!target) return null;
 
-  // 1) Het echte transcript: HTML-bestand direct bij de samenvatting (blijft altijd staan)
-  const fileName = `transcript-${channelName}-${Date.now()}.html`;
-  const html = buildHtml(msgs, { channelName, categorie: meta.categorie || '-', closedByName: meta.closedByName || '-' });
-  saveLocal(fileName, html);
-  const sent = await target.send({ embeds: [summary], files: [new AttachmentBuilder(Buffer.from(html, 'utf8'), { name: fileName })] });
+  // Back-up op schijf (niet in Discord, daar is HTML niet leesbaar)
+  saveLocal(`transcript-${channelName}-${Date.now()}.html`, buildHtml(msgs, { channelName, categorie: meta.categorie || '-', closedByName: meta.closedByName || '-' }));
 
-  // 2) Extra: ook direct leesbaar in een thread (mag mislukken, het bestand staat er al)
-  try {
-    const thread = await sent.startThread({ name: `transcript-${channelName}`.slice(0, 100), autoArchiveDuration: 10080, reason: 'Ticket transcript' }).catch(() => null);
-    const dest = thread || target;
-    const chunks = toChunks(toLines(msgs));
-    if (!chunks.length) chunks.push('*Geen berichten.*');
-    for (let n = 0; n < chunks.length; n++) {
-      const e = new EmbedBuilder().setColor(config.logColor).setDescription(chunks[n]);
-      if (n === chunks.length - 1) e.setFooter({ text: config.footerText });
-      await dest.send({ embeds: [e], allowedMentions: { parse: [] } });
-    }
-  } catch (err) { console.error('Transcript-thread mislukt:', err.message); }
+  // Samenvatting met daaronder het hele gesprek als gewone embeds
+  const sent = await target.send({ embeds: [summary] });
+  const chunks = toChunks(toLines(msgs));
+  if (!chunks.length) chunks.push('*Geen berichten.*');
+  for (let n = 0; n < chunks.length; n++) {
+    const e = new EmbedBuilder().setColor(config.logColor).setDescription(chunks[n]);
+    if (n === chunks.length - 1) e.setFooter({ text: `Einde transcript #${channelName}` });
+    await target.send({ embeds: [e], allowedMentions: { parse: [] } });
+  }
+
+  // Screenshots opnieuw uploaden: de originele links kunnen verdwijnen als het ticketkanaal weg is (mag mislukken)
+  const bijlagen = msgs.flatMap((m) => [...m.attachments.values()]).filter((a) => a.size <= 8 * 1024 * 1024);
+  for (const [n, a] of bijlagen.entries()) {
+    await target.send({ content: `📎 Bijlage ${n + 1}/${bijlagen.length} uit #${channelName}`, files: [new AttachmentBuilder(a.url, { name: a.name })] })
+      .catch((err) => console.error('Bijlage in transcript mislukt:', err.message));
+  }
   return sent;
 }
 
