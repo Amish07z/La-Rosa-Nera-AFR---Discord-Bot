@@ -7,6 +7,7 @@ const db = require('../db');
 const { E, hasLevel, embed, dm, logAction, setGangNick, canManageRole, sendToChannel } = require('../utils');
 const { collectMessages, summaryEmbed, postTranscript } = require('../transcript');
 const { scheduleLedenlijst, gangCount } = require('../panels');
+const { dealPayload } = require('./wapendeal');
 
 const commands = [];
 const components = [];
@@ -114,6 +115,7 @@ components.push({
   async execute(i, client) {
     const type = typeOf(i.values[0]);
     if (!type) return i.reply({ content: 'Onbekende categorie.', flags: E });
+    if (type.roleId && !i.member.roles.cache.has(type.roleId)) return i.reply({ content: `⛔ Alleen leden met de rol <@&${type.roleId}> kunnen een ${type.label}-ticket openen.`, flags: E });
     if (db.isBlacklisted(i.user.id)) return i.reply({ content: '⛔ Je staat op de blacklist en kunt geen tickets openen.', flags: E });
 
     const existing = Object.entries(db.data.tickets).find(([, t]) => t.userId === i.user.id);
@@ -156,9 +158,10 @@ components.push({
       }
     }
     await ch.send({
-      content: `${i.user} ${lead}`.trim(), embeds, components: ticketButtons(t, !!type.form),
+      content: `${i.user} ${lead}`.trim(), embeds, components: type.deal ? [] : ticketButtons(t, !!type.form),
       allowedMentions: { parse: ['users', 'roles'] },
     });
+    if (type.deal) await ch.send(dealPayload(t));
     logAction(client, i, '🎫 Ticket geopend', `${i.user} opende ticket ${ch} (${type.label}).`);
     return i.editReply(`✅ Ticket aangemaakt: ${ch}`);
   },
