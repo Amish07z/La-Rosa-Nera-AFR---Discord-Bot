@@ -2,7 +2,7 @@
 const { SlashCommandBuilder } = require('discord.js');
 const config = require('../config');
 const db = require('../db');
-const { E, embed, dm } = require('../utils');
+const { E, embed } = require('../utils');
 const { cfg, ACTIONS, PRESETS, PUNISHMENTS, dmAdmins } = require('../security');
 
 const commands = [];
@@ -61,7 +61,7 @@ commands.push({
     if (!allowed(i)) return i.reply({ content: '⛔ Alleen de server-eigenaar kan de anti-nuke aanpassen.', flags: E });
     const c = cfg();
     const sub = i.options.getSubcommand();
-    // Elke wijziging via /antinuke gaat ook als DM naar config.antinukeAdminIds
+    // Elke wijziging via /antinuke gaat ook als DM naar de rollen in config.antinukeDmRoleIds
     const done = (msg) => {
       db.save();
       dmAdmins(i.client, i.guild, { embeds: [embed('🛡️ Anti-Nuke: instelling gewijzigd', `${i.user} (\`${i.user.username}\`) gebruikte \`/antinuke ${sub}\`\n\n${msg}`, config.logColor)] });
@@ -94,8 +94,7 @@ commands.push({
       await m.roles.add(back, `Anti-nuke: rollen teruggegeven door ${i.user.tag}`);
       delete c.stripped[u.id];
       const names = back.map((id) => `\`${i.guild.roles.cache.get(id)?.name || id}\``).join(', ').slice(0, 900);
-      const dmOk = await dm(u, embed('🛡️ Je rollen zijn teruggegeven', `De Anti-Nuke had je rollen weggehaald, maar die zijn nu **teruggegeven** door ${i.user.tag}.\n\n**Teruggegeven (${back.length}):** ${names || '*geen*'}`, config.logColor));
-      return done(`✅ ${back.length} rol(len) teruggegeven aan ${u}${back.length < ids.length ? ` (${ids.length - back.length} bestaan niet meer of staan boven de bot)` : ''}. ${dmOk ? '📩 DM verstuurd.' : '⚠️ DM niet gelukt (DM\'s staan dicht).'}`);
+      return done(`✅ ${back.length} rol(len) teruggegeven aan ${u}${back.length < ids.length ? ` (${ids.length - back.length} bestaan niet meer of staan boven de bot)` : ''}.`);
     }
     if (sub === 'bot-vrijgeven') {
       const id = i.options.getString('bot_id').trim();
