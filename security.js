@@ -8,7 +8,7 @@
 const { Events, AuditLogEvent, PermissionFlagsBits, PermissionsBitField, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const config = require('./config');
 const db = require('./db');
-const { hasRoleOrHigher, embed, sendToChannel, dm } = require('./utils');
+const { embed, sendToChannel } = require('./utils');
 
 // ---------- stijl van deze bot (teksten die slachtoffers en de leiding te zien krijgen) ----------
 const STYLE = {
@@ -22,13 +22,7 @@ const STYLE = {
   dmBack: 'Je bent weer welkom bij La Rosa Nera. Kom terug via de knop hieronder.',
   dmNoInvite: 'Vraag een La Rosa Nera-lid om een nieuwe uitnodiging.',
   button: 'Terug naar La Rosa Nera',
-  // DM + log als de anti-nuke rollen bij iemand weghaalt
-  roleDmTitle: '🛡️ Anti-Nuke heeft rollen bij je weggehaald',
-  roleDm: {
-    strip: `De beveiliging van **${config.serverName}** (de Anti-Nuke) zag jouw acties als een aanval en heeft daarom **automatisch al je rollen weggehaald**. Dit is dus niet door een lid van de leiding gedaan.`,
-    roleGrant: `Je kreeg een rol met gevaarlijke rechten (zoals beheerder of rollen beheren) tijdens een actie die de Anti-Nuke als aanval zag. De Anti-Nuke heeft die rol **automatisch weggehaald**. Dit is dus niet door een lid van de leiding gedaan.`,
-  },
-  roleDmHelp: 'Denk je dat dit onterecht is? Neem contact op met de server-eigenaar. Die kan je rollen terugzetten.',
+  // log als de anti-nuke rollen bij iemand weghaalt
   roleLogTitle: '🧹 Anti-Nuke: rollen weggehaald',
   alertTitle: '🛡️ Anti-Nuke: overtreding gestopt',
   victimsTitle: 'Slachtoffers',
@@ -193,56 +187,108 @@ async function notifyVictims(client, guild, victims) {
   return res;
 }
 
-// Stuurt een DM naar iedereen in config.antinukeDmIds (valt terug op antinukeAdminIds als die lijst ontbreekt), bij elke anti-nuke-actie.
-// withOwner = ook de server-eigenaar (alleen voor de grote overtreding-melding, zoals het al was).
-async function dmAdmins(client, guild, payload, withOwner = false, skipId = null) {
-  const ids = new Set(config.antinukeDmIds || config.antinukeAdminIds || []);
-  // Plus iedereen vanaf antinukeDmFromRoleId (Consigliere) en hoger
-  if (guild && config.antinukeDmFromRoleId) {
-    await guild.members.fetch().catch(() => {});
-    for (const m of guild.members.cache.values()) if (!m.user.bot && hasRoleOrHigher(m, [config.antinukeDmFromRoleId])) ids.add(m.id);
+// Anti-nuke-DM's gaan ALLEEN naar leden met een rol uit config.antinukeDmRoleIds (exact die rollen, dus niet "en hoger").
+// skip = de dader(s) zelf, die krijgen niets.
+async function dmAdmins(client, guild, payload, skip = []) {
+  const roleIds = config.antinukeDmRoleIds || [];
+  if (!guild || !roleIds.length) return;
+  await guild.members.fetch().catch(() => {});
+  const members = [...guild.members.cache.values()].filter((m) => !m.user.bot && !skip.includes(m.id) && roleIds.some((id) => m.roles.cache.has(id)));
+  await Promise.all(members.map((m) => m.send(payload).catch(() => {})));
+}
+
+// ---------- DM's bundelen: één DM per incident ----------
+// Alles van dezelfde dader wordt verzameld en pas verstuurd als het DM_QUIET ms stil is (uiterlijk na DM_MAX ms).
+// Het log-kanaal krijgt nog steeds meteen alle meldingen.
+const DM_QUIET = 15 * 1000;
+const DM_MAX = 60 * 1000;
+const reports = new Map(); // daderId -> incident
+
+function openReport(actorId) {
+  let r = reports.get(actorId);
+  if (!r) {
+    r = { actorId, started: Date.now(), busy: 0, timer: null, main: null, removals: new Map(), extra: new Map(), adder: null, victims: null, note: null };
+    reports.set(actorId, r);
   }
-  if (withOwner && guild?.ownerId) ids.add(guild.ownerId);
-  if (skipId) ids.delete(skipId); // de aangepakte persoon zelf niet
-  await Promise.all([...ids].map((id) => client.users.fetch(id).then((u) => u.send(payload)).catch(() => {})));
+  r.busy++;
+  clearTimeout(r.timer);
+  return r;
+}
+
+function closeReport(client, guild, r) {
+  if (--r.busy > 0) return;
+  const wait = Math.max(0, Math.min(DM_QUIET, r.started + DM_MAX - Date.now()));
+  r.timer = setTimeout(() => {
+    reports.delete(r.actorId);
+    sendReport(client, guild, r).catch((err) => console.error('Anti-nuke DM mislukt:', err.message));
+  }, wait);
+}
+
+function noteRemoved(r, userId, name, roles, kind) {
+  const p = r.removals.get(userId) || { name, strip: new Set(), grant: new Set() };
+  for (const role of roles) p[kind === 'strip' ? 'strip' : 'grant'].add(role.name);
+  r.removals.set(userId, p);
+}
+
+async function sendReport(client, guild, r) {
+  // Niets gebeurd (actie onder de limiet of vertrouwde persoon)? Dan ook geen DM.
+  if (!r.main && !r.removals.size && !r.extra.size && !r.note) return;
+  const actor = await client.users.fetch(r.actorId).catch(() => null);
+  const names = (set) => [...set].map((n) => `\`${n}\``).join(', ').slice(0, 500);
+  const lines = [`**Dader:** <@${r.actorId}> (\`${actor?.username || r.actorId}\`)`];
+  if (r.note) lines.push(r.note);
+  const m = r.main;
+  if (m) {
+    lines.push(`**Reden:** ${m.count}x ${labelOf(m.action)} in ${m.winText} (max ${m.limit})`);
+    lines.push(`**Straf:** ${m.punishText.replace(/ \(terug te geven[^)]*\)/, '')}`);
+    lines.push(`**Teruggedraaid:** ${m.undone.ok}/${m.entries.length}${m.undone.fail ? ` (⚠️ ${m.undone.fail} mislukt)` : ''}`);
+  }
+  if (r.adder) lines.push(`**Bot toegevoegd door:** ${r.adder}`);
+  if (r.extra.size) lines.push(`**Daarna ook teruggedraaid:** ${[...r.extra].map(([a, n]) => `${n}x ${ACTIONS[a].label}`).join(', ')}`);
+  if (r.victims) lines.push(`**Slachtoffers:** ${r.victims}`);
+  if (r.removals.size) {
+    lines.push('', '**Rollen weg bij:**');
+    for (const [id, p] of r.removals) {
+      const parts = [];
+      if (p.strip.size) parts.push(`alles (straf): ${names(p.strip)}`);
+      if (p.grant.size) parts.push(`gekregen rol teruggedraaid: ${names(p.grant)}`);
+      lines.push(`• <@${id}> (\`${p.name}\`) — ${parts.join(' | ')}`);
+    }
+    if ([...r.removals.values()].some((p) => p.strip.size)) lines.push('', 'Terugzetten: `/antinuke herstel-rollen`');
+  }
+  let text = lines.join('\n');
+  if (text.length > 4000) text = `${text.slice(0, 3950)}\n… rest staat in het log-kanaal`;
+  const skip = [r.actorId, ...(r.adderId ? [r.adderId] : [])];
+  await dmAdmins(client, guild, { embeds: [embed(STYLE.alertTitle, text, config.color)] }, skip);
 }
 
 // ---------- melding als de anti-nuke rollen bij iemand weghaalt ----------
-// Stuurt de persoon een DM met de reden en de weggehaalde rollen, en zet een regel in het anti-nuke-logkanaal
-// (config.channels.antinuke, anders het gewone logkanaal). Geeft een korte status terug, bijv. "📩 DM verstuurd".
-// Wordt ALLEEN aangeroepen vanuit de anti-nuke zelf (straf "strip" en het terugdraaien van een gevaarlijke rol).
-async function notifyRoleRemoval(client, guild, userId, roles, { kind, reason, by }) {
+// Zet meteen een regel in het anti-nuke-logkanaal en voegt de persoon toe aan de gebundelde DM.
+// De persoon zelf krijgt geen DM. Wordt ALLEEN aangeroepen vanuit de anti-nuke zelf.
+async function notifyRoleRemoval(client, guild, userId, roles, { kind, reason, by, report }) {
   try {
-    if (!roles.length) return null;
+    if (!roles.length) return;
     const why = String(reason || '').replace(/^Anti-nuke:\s*/i, '') || 'Onbekend';
-    const shown = roles.map((r) => `\`${r.name}\``).join(', ').slice(0, 900); // in een DM werken rol-mentions niet, daarom namen
-
     const user = await client.users.fetch(userId).catch(() => null);
-    const text = `${STYLE.roleDm[kind] || STYLE.roleDm.strip}\n\n**Reden:** ${why}\n**Weggehaald (${roles.length}):** ${shown}\n\n${STYLE.roleDmHelp}`;
-    const dmOk = user ? await dm(user, embed(STYLE.roleDmTitle, text, config.logColor)) : false;
-    const dmText = dmOk ? '📩 DM verstuurd' : '⚠️ DM niet gelukt (DM\'s staan dicht)';
+    if (report) noteRemoved(report, userId, user?.username || userId, roles, kind);
 
     const e = embed(STYLE.roleLogTitle, `<@${userId}> (\`${user?.username || userId}\`) is een deel van zijn/haar rollen kwijt door de **Anti-Nuke** (niet door een mod).`, config.color)
       .addFields(
         { name: 'Persoon', value: `<@${userId}>`, inline: true },
         { name: 'Soort', value: kind === 'strip' ? 'Straf: alle rollen afgepakt' : 'Gevaarlijke rol teruggedraaid', inline: true },
-        { name: 'DM', value: dmText, inline: true },
         { name: 'Reden', value: why.slice(0, 1000) },
         { name: `Weggehaalde rollen (${roles.length})`, value: roles.map((r) => `<@&${r.id}>`).join(' ').slice(0, 1000) },
       );
     if (by) e.addFields({ name: 'Rol gegeven door', value: `<@${by}>`, inline: true });
-    if (kind === 'strip') e.addFields({ name: 'Terugzetten', value: '`/antinuke herstel-rollen` (alleen server-eigenaar)', inline: false });
+    if (kind === 'strip') e.addFields({ name: 'Terugzetten', value: '`/antinuke herstel-rollen`', inline: false });
     await sendToChannel(client, config.channels.antinuke ? 'antinuke' : 'logs', { embeds: [e] });
-    await dmAdmins(client, guild, { embeds: [e] }, false, userId);
-    return dmText;
   } catch (err) {
     console.error('Anti-nuke rol-melding mislukt:', err.message);
-    return null;
   }
 }
 
 // ---------- straffen ----------
-async function punish(guild, userId, type, reason) {
+async function punish(guild, userId, type, reason, report) {
   try {
     if (type === 'ban') { await guild.members.ban(userId, { reason, deleteMessageSeconds: 0 }); return '🔨 Gebanned'; }
     const m = await guild.members.fetch(userId).catch(() => null);
@@ -253,8 +299,8 @@ async function punish(guild, userId, type, reason) {
     const roles = m.roles.cache.filter((r) => r.id !== guild.id && !r.managed && r.position < me.roles.highest.position);
     if (roles.size) { cfg().stripped[userId] = roles.map((r) => r.id); db.save(); } // onthouden, zodat een onterechte straf terug te draaien is
     await m.roles.remove(roles, reason);
-    const note = await notifyRoleRemoval(guild.client, guild, userId, [...roles.values()], { kind: 'strip', reason });
-    return `🧹 ${roles.size} rol(len) afgepakt (terug te geven met /antinuke herstel-rollen)${note ? `\n${note}` : ''}`;
+    await notifyRoleRemoval(guild.client, guild, userId, [...roles.values()], { kind: 'strip', reason, report });
+    return `🧹 ${roles.size} rol(len) afgepakt (terug te geven met /antinuke herstel-rollen)`;
   } catch (err) {
     return `❌ Straf mislukt: ${err.message} (zet de bot-rol **bovenaan** in Serverinstellingen > Rollen)`;
   }
@@ -262,6 +308,7 @@ async function punish(guild, userId, type, reason) {
 
 // ---------- terugdraaien ----------
 async function runUndo(guild, client, u, ctx) {
+  // ctx.report = het incident waar deze actie in de gebundelde DM bij hoort
   switch (u.type) {
     case 'channelDelete': {
       const s = u.data;
@@ -298,7 +345,7 @@ async function runUndo(guild, client, u, ctx) {
       const roles = u.roles.map((id) => m.roles.cache.get(id)).filter(Boolean);
       if (!roles.length) return;
       await m.roles.remove(roles, 'Anti-nuke: gevaarlijke rol weggehaald');
-      await notifyRoleRemoval(client, guild, m.id, roles, { kind: 'roleGrant', reason: ACTIONS.roleGrant.label, by: u.by });
+      await notifyRoleRemoval(client, guild, m.id, roles, { kind: 'roleGrant', reason: ACTIONS.roleGrant.label, by: u.by, report: ctx.report });
       return;
     }
     case 'ban': await guild.members.unban(u.id, 'Anti-nuke: ban teruggedraaid'); ctx.victims.set(u.id, 'ban'); ctx.unbanned++; return;
@@ -354,7 +401,6 @@ async function alert(client, guild, info) {
   const opts = { ...info, user };
   const target = config.channels.antinuke ? 'antinuke' : 'logs';
   const msg = await sendToChannel(client, target, { embeds: [buildAlert(opts)] });
-  await dmAdmins(client, guild, { embeds: [buildAlert(opts)] }, true, info.userId); // eigenaar + antinukeDmIds + Consigliere en hoger
   return { msg, opts };
 }
 
@@ -365,15 +411,24 @@ async function handle(client, guild, action, executorId, undo) {
   const c = cfg();
   if (!c.enabled || !executorId) return;
   if (await trusted(client, guild, executorId)) return;
+  const report = openReport(executorId);
+  try { await process_(client, guild, action, executorId, undo, report); }
+  finally { closeReport(client, guild, report); }
+}
+
+async function process_(client, guild, action, executorId, undo, report) {
+  const c = cfg();
   const now = Date.now();
   const entry = { t: now, action, undo };
 
   // Is deze persoon al gestraft? Dan alles wat daarna nog gebeurt meteen terugdraaien.
   if ((hot.get(executorId) || 0) > now) {
     const ctx0 = newCtx();
+    ctx0.report = report;
+    report.note ||= '**Deed na de straf nog meer** (teruggedraaid).';
+    report.extra.set(action, (report.extra.get(action) || 0) + 1);
     await undoAll(guild, client, [entry], ctx0);
     await notifyVictims(client, guild, ctx0.victims);
-    await dmAdmins(client, guild, { embeds: [embed('🛡️ Anti-Nuke: extra actie teruggedraaid', `<@${executorId}> deed na de straf nog **${labelOf(action)}**. Dit is meteen teruggedraaid.`, config.color)] });
     return;
   }
 
@@ -408,24 +463,28 @@ async function handle(client, guild, action, executorId, undo) {
   const isBot = !!execUser?.bot;
   const reason = `Anti-nuke: ${count}x ${labelOf(trigger)} in ${winText} (limiet ${limit})`;
   // Een bot houd je niet tegen met kick/strip/timeout: die wordt altijd gebanned
-  const punishText = await punish(guild, executorId, isBot ? 'ban' : c.punishment, reason);
+  const punishText = await punish(guild, executorId, isBot ? 'ban' : c.punishment, reason, report);
 
   // Bot als dader: onthoud hem (direct bannen bij terugkomst) en straf degene die hem toevoegde
   let adderText = null;
   if (isBot) {
     c.badBots[executorId] = { t: now, why: reason };
     const adder = c.botAdders[executorId];
-    if (adder && !(await trusted(client, guild, adder))) adderText = `<@${adder}>: ${await punish(guild, adder, c.punishment, 'Anti-nuke: voegde een bot toe die de server nukete')}`;
+    if (adder && !(await trusted(client, guild, adder))) adderText = `<@${adder}>: ${await punish(guild, adder, c.punishment, 'Anti-nuke: voegde een bot toe die de server nukete', report)}`;
+    if (adder) { report.adder = adderText; report.adderId = adder; }
     else if (adder) adderText = `<@${adder}> (vrijgesteld, geen straf)`;
     db.save();
   }
 
   const ctx = newCtx();
+  ctx.report = report;
   const undone = await undoAll(guild, client, all, ctx);
   // Eerst de melding (zodat de leiding meteen weet wat er aan de hand is), daarna de DM's aan de slachtoffers
   const sent = await alert(client, guild, { userId: executorId, action: trigger, count, limit, winText, punishText, undone, entries: all, ctx, isBot, adderText });
+  report.main = { action: trigger, count, limit, winText, punishText, undone, entries: all };
   if (ctx.victims.size) {
     const dm = await notifyVictims(client, guild, ctx.victims);
+    report.victims = `${ctx.victims.size} geraakt, ${dm.sent} uitnodiging(en) verstuurd${dm.failed ? `, ${dm.failed} niet gelukt` : ''}`;
     await sent.msg?.edit({ embeds: [buildAlert({ ...sent.opts, dm })] }).catch(() => {});
   }
 }

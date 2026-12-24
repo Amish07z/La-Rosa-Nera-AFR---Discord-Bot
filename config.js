@@ -11,10 +11,6 @@ module.exports = {
   antinukeAdminIds: [
     '1368042261064974457',
   ],
-  // Wie ALLE anti-nuke-meldingen in de DM krijgt (los van de admin-lijst hierboven)
-  antinukeDmIds: [
-    // '123456789012345678', // naam
-  ],
   // Rollen met ABSOLUUT VOLLEDIGE toegang tot de bot (alle commando's, ook de admin/dev-commando's zoals /antinuke, /sync, /reload).
   // Zij omzeilen ook de rolhiërarchie-check van de bot (behalve tegen de server-eigenaar).
   fullAccessRoleIds: [
@@ -25,8 +21,13 @@ module.exports = {
   kaderRoleIds: [
     '1582137122201276478', // KADER (= LRN Lead)
   ],
-  // Iedereen met deze rol OF een rol daarboven krijgt een DM als de anti-nuke iemand aanpakt
-  antinukeDmFromRoleId: '1582129158769872998', // Consigliere
+  // ALLEEN leden met een van deze rollen krijgen anti-nuke-DM's (niemand anders, ook rollen erboven niet)
+  antinukeDmRoleIds: [
+    '1582128984093884466', // El Jefe
+    '1582129114096074793', // Subjefe
+    '1582129158769872998', // Consigliere
+    '1582151632521658409', // Caporegime Jefe
+  ],
   antinukeWhitelistRoleIds: [ // rollen die altijd vrijgesteld zijn van anti-nuke
     '1318654897654333550', // *
     '1462446053629628550', // +++
