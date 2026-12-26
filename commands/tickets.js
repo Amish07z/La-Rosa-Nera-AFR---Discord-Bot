@@ -17,6 +17,26 @@ const G = config.logColor; // zwart/rode stijl van La Rosa Nera
 // Leiding die bij nieuwe tickets/sollicitaties gepingd wordt: Lead-rol (indien ingesteld) + management (El Jefe, Subjefe)
 const leadPing = () => [config.leadRoleId, ...config.managementRoleIds].filter(Boolean).map((id) => `<@&${id}>`).join(' ');
 const typeOf = (key) => config.ticketTypes.find((t) => t.key === key);
+// Teamrollen per tickettype (bijv. Drugs Team): mogen het ticket zien en erin typen en worden getagd, maar zijn geen ticket-staff
+const TEAM_PERMS = { ViewChannel: true, SendMessages: true, ReadMessageHistory: true, AttachFiles: true, EmbedLinks: true };
+const teamRoles = (type, guild) => (type?.teamRoleIds || []).filter((id) => guild.roles.cache.has(id));
+
+// Bij het opstarten: tickets die al openstaan ook toegankelijk maken voor het juiste team (zonder tag)
+async function syncTeamAccess(client) {
+  for (const guild of client.guilds.cache.values()) {
+    for (const ch of guild.channels.cache.values()) {
+      if (ch.type !== ChannelType.GuildText) continue;
+      const saved = db.data.tickets[ch.id]?.type;
+      const type = saved ? typeOf(saved) : (ch.topic || '').startsWith('Ticket van') && config.ticketTypes.find((t) => ch.name.startsWith(`${t.key}-`));
+      for (const id of teamRoles(type, guild)) {
+        if (ch.permissionOverwrites.cache.has(id)) continue;
+        await ch.permissionOverwrites.edit(id, TEAM_PERMS, { reason: `Teamtoegang ${type.label}` })
+          .catch((e) => console.error(`Teamtoegang voor #${ch.name} mislukt:`, e.message));
+      }
+    }
+  }
+}
+
 const notTicket = (i) => i.reply({ content: 'Dit commando werkt alleen in een ticketkanaal.', flags: E });
 
 // Geeft de ticket van dit kanaal terug. Tickets die niet door deze bot zijn aangemaakt (bijv. door de oude bot)
@@ -129,11 +149,12 @@ components.push({
     const kaderPos = i.guild.roles.cache.get(config.leadRoleId)?.position;
     const hoger = kaderPos === undefined ? [] : i.guild.roles.cache.filter((r) => !r.managed && r.position > kaderPos).map((r) => r.id);
     const staffIds = [...new Set([...config.staffRoleIds, ...config.managementRoleIds, config.leadRoleId, ...hoger])].filter((id) => id && i.guild.roles.cache.has(id));
+    const team = teamRoles(type, i.guild);
     const overwrites = [
       { id: i.guild.id, deny: [P.ViewChannel] },
       { id: i.user.id, allow },
       { id: client.user.id, allow: [...allow, P.ManageChannels] },
-      ...staffIds.map((id) => ({ id, allow })),
+      ...[...new Set([...staffIds, ...team])].map((id) => ({ id, allow })),
     ];
     const name = `${type.key}-${i.user.username}`.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 90);
     const parent = type.categoryId || config.ticketCategoryId || null;
@@ -144,7 +165,7 @@ components.push({
     const t = { userId: i.user.id, type: type.key, claimedBy: null, createdAt: Date.now(), answers: {}, submitted: false };
     db.setTicket(ch.id, t);
 
-    const lead = leadPing();
+    const lead = [leadPing(), ...team.map((id) => `<@&${id}>`)].filter(Boolean).join(' ');
     const embeds = [introEmbed(type, i.user)];
     if (type.form) embeds.push(formEmbed());
     // Sollicitatie van iemand die eerder bij ons is ontslagen: kleine waarschuwing voor de leiding
@@ -427,4 +448,4 @@ commands.push({
   },
 });
 
-module.exports = { commands, components, panelPayload };
+module.exports = { commands, components, panelPayload, syncTeamAccess };
