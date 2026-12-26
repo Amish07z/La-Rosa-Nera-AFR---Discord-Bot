@@ -124,6 +124,26 @@ on(client, Events.GuildMemberAdd, async (member) => {
     }
   } catch (err) { console.error('Ontslagen-rol herstellen mislukt:', err.message); }
 
+  // Nog actief op de blacklist (niet verlopen)? Dan de Blacklist-rol terug.
+  try {
+    const rol = config.blacklistRoleId ? member.guild.roles.cache.get(config.blacklistRoleId) : null;
+    if (rol && !member.user.bot && db.isBlacklisted(member.id)) {
+      if (!canManageRole(member.guild, rol)) console.error('Blacklist-rol herstellen mislukt: bot-rol staat niet boven de Blacklist-rol.');
+      else {
+        await member.roles.add(rol, 'Blacklist: rol hersteld na terugkomst');
+        const b = db.data.blacklist[member.id];
+        sendToChannel(client, 'logs', { embeds: [embed('⛔ Geblackliste speler teruggekeerd', `${member} (\`${member.user.username}\`) is terug in de server en heeft automatisch weer de <@&${rol.id}>-rol gekregen.\n**Reden:** ${b.reason || 'onbekend'}`, config.darkColor)] });
+      }
+    }
+  } catch (err) { console.error('Blacklist-rol herstellen mislukt:', err.message); }
+
+  // Nog actieve warns? Dan de Warn-rollen terug (ontslagen leden krijgen die niet).
+  try {
+    if (!member.user.bot && db.getWarns(member.id).length) {
+      await require('../modactions').syncWarnRoles(member.guild, member.id, { onlyAdd: true, reason: 'Actieve warn: rol hersteld na terugkomst' });
+    }
+  } catch (err) { console.error('Warn-rollen herstellen mislukt:', err.message); }
+
   try {
     if (!config.channels.welkom) return;
     const ch = await client.channels.fetch(config.channels.welkom).catch(() => null);
