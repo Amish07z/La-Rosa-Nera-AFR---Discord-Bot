@@ -27,6 +27,8 @@ on(client, Events.ClientReady, async (c) => {
   updateAfwezigPanel(c).catch((e) => console.error('Afwezig-overzicht plaatsen mislukt:', e.message));
   // Warn- en blacklist-overzicht (1 embed per kanaal): bestaande warns/blacklists meteen plaatsen, Warn 1/2-rollen synchroniseren, oude losse embeds opruimen
   require('../modactions').startup(c).catch((e) => console.error('Warn/blacklist-overzicht opstarten mislukt:', e.message));
+  // Open drugs-/wapentickets ook zichtbaar maken voor het Drugs Team / Munitie Team
+  require('../commands/tickets').syncTeamAccess(c).catch((e) => console.error('Teamtoegang tickets mislukt:', e.message));
   // Porto-bericht ook meteen bijwerken zodat de knop eronder verschijnt
   updatePortoPanel(c).catch((e) => console.error('Porto-paneel bijwerken mislukt:', e.message));
 
