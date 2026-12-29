@@ -35,6 +35,9 @@ require('./leadpoll').init(client); // kader-stemmingen (/poll): terugplaatsen b
 require('./permfix').init(client); // zorgt dat iedereen overal bot-commands mag gebruiken
 
 require('./events/core').init(client);
+require('./autoregistratie').init(client); // aanname/ontslag registreren bij handmatige rolwijzigingen
+require('./commands/gangpot').init(client); // wekelijks gangpot-overzicht
+require('./sollihulp').init(client); // wijst sollicitanten op de knoppen als ze gaan typen
 require('./refreshall').init(client); // verwijderd paneel-bericht? Komt direct terug
 require('./autopanels').init(client); // plaatst/herstelt automatisch alle vaste embeds (regels, tickets, commands, status, ...)
 require('./changelog').init(client); // plaatst nieuwe changelog-entries automatisch in het changelog-kanaal

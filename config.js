@@ -189,6 +189,14 @@ module.exports = {
   // Kanalen zonder eigen ID gebruiken het logs-kanaal als vangnet (alleen voor automatische meldingen)
   logFallbackKeys: ['aangenomen', 'ontslagen'],
 
+  // ===== GANGPOT =====
+  gangpot: {
+    channelId: '1585365996158320783',
+    kaderVanafRoleId: '1582129181041361049', // Caporegime en hoger mag afvinken
+    vrijgesteldRoleIds: [], // rollen die niet hoeven in te leveren (bv. El Jefe)
+    afbeelding: 'https://cdn.discordapp.com/attachments/1585365996158320783/1587009839354351686/IMG_2848.png?ex=6b34b316&is=6b336196&hm=1d81bd1cabfd503e647e99544ab5d8df38039313e52ccef245afbe4a74210cd8&',
+  },
+
   // ===== GHOSTPING =====
   // Stuurt een klein embedje in het kanaal zodra iemand tagt en het bericht verwijdert (of de tag wegedit).
   ghostping: {

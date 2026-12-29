@@ -102,18 +102,18 @@ const allFilled = (t) => [1, 2, 3].every((n) => t.answers?.[n]);
 
 const introEmbed = (type, user) => embed(type.label, type.intro ? `${user}\n\n${type.intro}` : `${user} — beschrijf hieronder je vraag.`, G);
 const formEmbed = () => embed('📝 Sollicitatie Formulier',
-  'Welkom bij je sollicitatie voor **La Rosa Nera**!\n\nVul de 3 delen in door op de knoppen hieronder te klikken.\n\n'
+  '## ⚠️ DRUK OP DE 3 KNOPPEN HIERONDER\n**Dit is verplicht.** Typ je antwoorden **niet** in de chat: die tellen niet en je sollicitatie wordt dan **niet** verstuurd.\n\n'
   + '👤 **Deel 1** — Wie ben je?\n🕶️ **Deel 2** — Ervaring & Waarde\n💼 **Deel 3** — Motivatie\n\n'
   + '💰 **Eis:** je hebt minimaal **3 miljoen** aan waarde ingame.\n📸 **Bewijs:** upload in dit ticket een screenshot van je spullen.\n\n'
-  + 'Zijn alle 3 de delen ingevuld en staat je bewijs in het ticket, dan gaat je sollicitatie naar de staff.', G);
+  + 'Zijn alle 3 de delen ingevuld en staat je bewijs in het ticket, dan gaat je sollicitatie naar de staff.\n\n👇 **Begin bij Deel 1** 👇', G);
 
 // Knoppen onder het formulier. form=true: met de 3 delen; anders alleen Sluiten.
 function ticketButtons(t, form) {
   const rows = [];
   if (form) {
     rows.push(new ActionRowBuilder().addComponents(...[1, 2, 3].map((n) => new ButtonBuilder()
-      .setCustomId(`sol_part_${n}`).setLabel(`Deel ${n}: ${PARTS[n].title}`).setEmoji('✅')
-      .setStyle(t.answers?.[n] ? ButtonStyle.Secondary : ButtonStyle.Danger).setDisabled(!!t.submitted))));
+      .setCustomId(`sol_part_${n}`).setLabel(t.answers?.[n] ? `Deel ${n}: ingevuld` : `Klik: Deel ${n} invullen`).setEmoji(t.answers?.[n] ? '✅' : '👉')
+      .setStyle(t.answers?.[n] ? ButtonStyle.Success : ButtonStyle.Danger).setDisabled(!!t.submitted))));
   }
   rows.push(new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('ticket_close').setLabel('Sluiten').setEmoji('🔒').setStyle(ButtonStyle.Danger)));
   return rows;
@@ -166,7 +166,7 @@ components.push({
     db.setTicket(ch.id, t);
 
     const lead = [leadPing(), ...team.map((id) => `<@&${id}>`)].filter(Boolean).join(' ');
-    const embeds = [introEmbed(type, i.user)];
+    const embeds = type.form ? [] : [introEmbed(type, i.user)];
     if (type.form) embeds.push(formEmbed());
     // Sollicitatie van iemand die eerder bij ons is ontslagen: kleine waarschuwing voor de leiding
     if (type.form) {
@@ -178,10 +178,11 @@ components.push({
           : `${i.user} heeft de **Ontslagen ganglid**-rol (eerder ontslagen), maar er is geen ontslag-registratie met details.`, config.darkColor));
       }
     }
-    await ch.send({
+    const formMsg = await ch.send({
       content: `${i.user} ${lead}`.trim(), embeds, components: type.deal ? [] : ticketButtons(t, !!type.form),
       allowedMentions: { parse: ['users', 'roles'] },
     });
+    if (type.form) { t.formMessageId = formMsg.id; db.setTicket(ch.id, t); }
     if (type.deal) await ch.send(dealPayload(t));
     logAction(client, i, '🎫 Ticket geopend', `${i.user} opende ticket ${ch} (${type.label}).`);
     return i.editReply(`✅ Ticket aangemaakt: ${ch}`);
@@ -279,7 +280,8 @@ commands.push({
   async execute(i) {
     const t = getTicket(i.channel);
     if (!t) return notTicket(i);
-    await i.channel.send({ embeds: [formEmbed()], components: ticketButtons(t, true) });
+    const msg = await i.channel.send({ embeds: [formEmbed()], components: ticketButtons(t, true) });
+    t.formMessageId = msg.id; db.setTicket(i.channel.id, t);
     return i.reply({ content: '✅ Formulier opnieuw geplaatst.', flags: E });
   },
 });

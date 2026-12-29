@@ -1,4 +1,4 @@
-const { Events, ActivityType } = require('discord.js');
+const { Events, ActivityType, AuditLogEvent } = require('discord.js');
 const config = require('../config');
 const { register } = require('../loader');
 const { canUseCommand, requiredText, embed, E, sendToChannel, dm, canManageRole, isDismissedMember } = require('../utils');
@@ -211,8 +211,22 @@ on(client, Events.GuildMemberRemove, async (member) => {
   sendToChannel(client, 'ontslagen', { embeds: [e] });
 });
 // Lid verlaat de server: melding in het leave-kanaal (config.channels.leave)
-on(client, Events.GuildMemberRemove, (member) => {
+// Is het lid door moderatie verwijderd (ban/kick)? Geeft de tekst voor het leave-embed, of null bij zelf vertrekken.
+async function removalReason(member) {
+  const since = Date.now() - 15000;
+  await new Promise((r) => setTimeout(r, 2500)); // het audit log loopt iets achter
+  for (const [type, label] of [[AuditLogEvent.MemberBanAdd, '🔨 Gebanned'], [AuditLogEvent.MemberKick, '👢 Gekickt']]) {
+    const log = await member.guild.fetchAuditLogs({ type, limit: 10 }).catch(() => null);
+    const entry = log?.entries.find((x) => x.targetId === member.id && x.createdTimestamp >= since);
+    if (!entry) continue;
+    const by = entry.executorId ? ` door <@${entry.executorId}>` : '';
+    return `${label}${by}\n**Reden:** ${entry.reason || 'geen reden opgegeven'}`.slice(0, 1024);
+  }
+  return null;
+}
+on(client, Events.GuildMemberRemove, async (member) => {
   if (member.guild.id !== config.guildId || !config.channels.leave) return;
+  const moderatie = await removalReason(member);
   const u = member.user;
   const rank = [...config.ranks].reverse().find((r) => member.roles?.cache?.has(r.id));
   const e = embed('🥀 Een roos is verwelkt', `${u} (\`${u.username}\`) heeft **La Rosa Nera** verlaten.`, config.darkColor)
@@ -221,6 +235,7 @@ on(client, Events.GuildMemberRemove, (member) => {
       { name: '📊 Totaal aantal leden', value: String(member.guild.memberCount), inline: true },
       { name: '📅 Datum', value: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Amsterdam' }), inline: true },
       ...(rank ? [{ name: 'Laatste rang', value: `${rank.emoji} ${rank.name}`, inline: true }] : []),
+      ...(moderatie ? [{ name: '🚨 Verwijderd door moderatie', value: moderatie }] : []),
     );
   sendToChannel(client, 'leave', { embeds: [e] });
 });
