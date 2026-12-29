@@ -4,7 +4,7 @@ const config = require('./config');
 const db = require('./db');
 const { embed, dm, outranks, canManageRole, logAction, sendToChannel, isDismissedMember } = require('./utils');
 const { updateWarnPanel, updateBlacklistPanel } = require('./panels');
-const { applyWarnConsequence, purgeDismissedWarns } = require('./gangactions');
+const { applyWarnConsequence, restoreRank, purgeDismissedWarns } = require('./gangactions');
 
 // ---------- Warn-rollen (config.warnRoleIds: { 1: rolId, 2: rolId }) ----------
 // Zet de rollen precies gelijk aan de actieve warns van deze speler: warn 1 -> Warn 1-rol, warn 2 -> Warn 2-rol.
@@ -52,6 +52,7 @@ async function doWarn(i, client, { user, nummer, reden }) {
   let auto = null;
   try { auto = await applyWarnConsequence(client, i.guild, member, { nummer: w.nummer, reden, modId: i.user.id, fallbackChannel: i.channelId === config.channels.warns ? null : i.channel }); }
   catch (err) { console.error('Automatisch warn-gevolg mislukt:', err); auto = { ok: false, text: `\n\n⚠️ Automatische actie mislukt: ${err.message}` }; }
+  if (auto?.demoted) { w.demoted = auto.demoted; db.save(); } // nodig om bij intrekken terug te promoveren
   const e = embed('⚠️ Waarschuwing gegeven', `**Speler:** ${user} (${user.tag})\n**Door:** ${i.user}\n**Reden:** ${reden}\n**Warn:** ${w.nummer}\n**Totaal warns:** ${total}${dmOk ? '' : '\n*(DM kon niet worden verstuurd)*'}${roles.ok ? '' : ROLE_NOTE}${auto?.text || ''}`);
   logAction(client, i, '⚠️ Waarschuwing', `${user} kreeg **warn ${w.nummer}**.\nReden: ${reden}${auto?.text ? `\n${auto.text.trim().replace(/\*\*/g, '')}` : ''}`);
   return { embed: e, w, total };
@@ -63,7 +64,12 @@ async function doRemoveWarn(i, client, { userId, nummer, reden }) {
   if (!w) return { error: `<@${userId}> heeft geen **warn ${nummer}**.` };
   const roles = await syncWarnRoles(i.guild, userId, { reason: `Warn ${nummer} ingetrokken door ${i.user.tag}` });
   updateWarnPanel(client, i.channel).catch((e) => console.error('Warn-overzicht bijwerken mislukt:', e.message));
-  const e = embed('🗑️ Warn ingetrokken', `**Warn ${w.nummer}** van <@${userId}> is ingetrokken door ${i.user}.\n**Originele reden:** ${w.reason}\n**Reden intrekken:** ${reden}${roles.ok ? '' : ROLE_NOTE}`);
+  let auto = null;
+  if (w.demoted) {
+    try { auto = await restoreRank(client, i.guild, userId, w.demoted, { nummer: w.nummer, reden, modId: i.user.id, fallbackChannel: i.channelId === config.channels.warns ? null : i.channel }); }
+    catch (err) { console.error('Terugpromoveren mislukt:', err); auto = { text: `\n\n⚠️ Terugpromoveren mislukt: ${err.message}` }; }
+  }
+  const e = embed('🗑️ Warn ingetrokken', `**Warn ${w.nummer}** van <@${userId}> is ingetrokken door ${i.user}.\n**Originele reden:** ${w.reason}\n**Reden intrekken:** ${reden}${roles.ok ? '' : ROLE_NOTE}${auto?.text || ''}`);
   logAction(client, i, '🗑️ Waarschuwing ingetrokken', `**Warn ${w.nummer}** van <@${userId}> ingetrokken.\nReden: ${reden}`);
   return { embed: e, w };
 }

@@ -169,8 +169,8 @@ module.exports = {
     ledenlijst: '1582121357364437243', // ledenlijst (live bijgewerkt)
     aangenomen: '1582121529779691530', // aangenomen: ELKE aanname (/aangenomen, "Aannemen" in een sollicitatie-ticket) komt hier, zodat iedereen kan zien wie is aangenomen
     ontslagen: '1582121573366890596',  // ontslagen: ELK ontslag (/ontslagen, automatische kick na warn, Discord verlaten) komt hier
-    promoties: '',                     // /promo announcements (leeg = in het kanaal waar je het typt)
-    demoties: '',                      // /demote announcements (leeg = ook in het promotie-kanaal)
+    promoties: '1582122527025528973',  // movements: alle promoties (/promo, kader-stemming, warn ingetrokken)
+    demoties: '1582122527025528973',   // movements: alle degradaties (/demote, kader-stemming, warn 2)
     warns: '1582937361929736362',      // 1 vast overzicht-embed met alle actieve warns
     afwezig: '1582123864412917880',    // afwezig-kanaal
     afwezigOverzicht: '1582123864412917880', // 1 vast overzicht-embed van wie afwezig is (met keuzemenu)

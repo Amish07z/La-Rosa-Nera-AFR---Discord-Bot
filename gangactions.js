@@ -53,7 +53,35 @@ async function autoDemote(client, guild, member, cur, { reden, fallbackChannel }
   await dm(member.user, e);
   await post(client, config.channels.demoties ? ['demoties'] : ['promoties'], { content: `${member}`, embeds: [e] }, fallbackChannel);
   scheduleLedenlijst(client, guild);
-  return { ok: true, text: `\n\n📉 **Automatisch gedegradeerd:** ${ranks[cur].name} ➜ ${ranks[newIdx].name}` };
+  return { ok: true, demoted: { from: ranks[cur].id, to: ranks[newIdx].id }, text: `\n\n📉 **Automatisch gedegradeerd:** ${ranks[cur].name} ➜ ${ranks[newIdx].name}` };
+}
+
+// ---------- Warn 2 ingetrokken: rang van vóór de automatische degradatie teruggeven ----------
+async function restoreRank(client, guild, userId, demoted, { nummer, reden, modId, fallbackChannel }) {
+  const member = await guild.members.fetch({ user: userId, force: true }).catch(() => null);
+  if (!member) return { text: '\n\n⚠️ Niet teruggepromoveerd: het lid zit niet meer in de server.' };
+  const from = ranks.findIndex((r) => r.id === demoted.from);
+  const cur = rankIdx(member);
+  // Is de rang sindsdien veranderd (promo/demote/ontslag)? Dan niets overschrijven
+  if (from === -1 || cur === -1 || ranks[cur].id !== demoted.to) return { text: '\n\n⚠️ Niet teruggepromoveerd: de rang is sinds de degradatie veranderd. Gebruik zo nodig /promo.' };
+  const newRole = role(guild, demoted.from);
+  const oldRole = role(guild, demoted.to);
+  const lead = role(guild, config.leadRoleId);
+  const addLead = lead && leadFrom !== -1 && from >= leadFrom && !member.roles.cache.has(lead.id);
+  for (const r of [newRole, oldRole, addLead ? lead : null]) {
+    if (r && !canManageRole(guild, r)) return { text: `\n\n⚠️ Terugpromoveren mislukt: ik kan de rol **${r.name}** niet beheren. Gebruik /promo.` };
+  }
+  const why = `Warn ${nummer} ingetrokken: ${reden}`;
+  try {
+    await member.roles.add(newRole, why);
+    await member.roles.remove(oldRole, why);
+    if (addLead) await member.roles.add(lead, why);
+  } catch (err) { return { text: `\n\n⚠️ Terugpromoveren mislukt: ${err.message}. Gebruik /promo.` }; }
+  const e = embed('📈 Promotie', `${member} heeft zijn oude rang terug.\n\n**${ranks[cur].name}** ➜ ${newRole}${addLead ? `\n**Leiding-rol:** ➕ ${lead}` : ''}\n**Door:** <@${modId}>\n**Reden:** Warn ${nummer} ingetrokken (${reden})`, config.logColor);
+  await dm(member.user, e);
+  await post(client, ['promoties'], { content: `${member}`, embeds: [e] }, fallbackChannel);
+  scheduleLedenlijst(client, guild);
+  return { text: `\n\n📈 **Oude rang terug:** ${ranks[cur].name} ➜ ${ranks[from].name}` };
 }
 
 // ---------- Warns wissen bij ontslag ----------
@@ -158,4 +186,4 @@ async function applyWarnConsequence(client, guild, member, { nummer, reden, modI
   return null;
 }
 
-module.exports = { applyWarnConsequence, autoDemote, autoDismiss, clearWarnsOnDismissal, purgeDismissedWarns };
+module.exports = { restoreRank, applyWarnConsequence, autoDemote, autoDismiss, clearWarnsOnDismissal, purgeDismissedWarns };
