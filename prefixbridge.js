@@ -11,7 +11,9 @@ const ALLOWED = [
   'warn', 'warns', 'removewarn',
   'blacklist', 'unblacklist', 'blacklistlijst',
   'aangenomen', 'ontslagen', 'promo', 'demote', 'ranglijst',
-  'afwezig', 'aanwezig', 'portochange', 'editmax',
+  'afwezig', 'aanwezig', 'editmax',
+  'close', 'rename', 'add', 'remove', 'claim', 'sollicitatieformulier', 'wapendealformulier',
+  'memberinfo', 'serverstatus', 'refresh',
   'clear', 'clearuser', 'perms',
 ];
 const EPHEMERAL = 64;
@@ -321,7 +323,7 @@ const usageLine = (prefix, name, schema) => {
 
 // ---------- hoofdfunctie ----------
 async function handle(message, client, prefix) {
-  const m = /^[!?]\s*(\S+)\s*([\s\S]*)$/.exec(message.content);
+  const m = /^[!?$]\s*(\S+)\s*([\s\S]*)$/.exec(message.content);
   if (!m) return false;
   const name = m[1].toLowerCase();
   if (!(config.prefixBridgeCommands || ALLOWED).includes(name)) return false; // niet in de lijst: negeren

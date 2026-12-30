@@ -1,9 +1,9 @@
-// Prefix-commando's (! en ?): ban, unban, kick, timeout/mute, untimeout/unmute, purge, slowmode.
+// Prefix-commando's (!, ? en $): ban, unban, kick, timeout/mute, untimeout/unmute, purge, slowmode.
 // Alle overige commando's (warn, blacklist, aangenomen, ...) worden doorgegeven aan prefixbridge.js
 const config = require('./config');
 const { isFullAccess, canUseCommand, requiredText, embed, invalidateBans, markDm } = require('./utils');
 
-const PREFIXES = ['!', '?'];
+const PREFIXES = ['!', '?', '$'];
 const NO_REASON = 'Geen reden opgegeven';
 const MAX_TIMEOUT_MIN = 40320; // Discord-limiet: 28 dagen
 

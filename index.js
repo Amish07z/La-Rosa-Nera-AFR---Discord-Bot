@@ -37,6 +37,7 @@ require('./permfix').init(client); // zorgt dat iedereen overal bot-commands mag
 require('./events/core').init(client);
 require('./autoregistratie').init(client); // aanname/ontslag registreren bij handmatige rolwijzigingen
 require('./commands/gangpot').init(client); // wekelijks gangpot-overzicht
+require('./commands/tickets').initLeave(client); // melding in open tickets als de eigenaar vertrekt
 require('./sollihulp').init(client); // wijst sollicitanten op de knoppen als ze gaan typen
 require('./refreshall').init(client); // verwijderd paneel-bericht? Komt direct terug
 require('./autopanels').init(client); // plaatst/herstelt automatisch alle vaste embeds (regels, tickets, commands, status, ...)

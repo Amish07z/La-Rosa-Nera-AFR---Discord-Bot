@@ -1,7 +1,5 @@
-const {
-  SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder,
-  ModalBuilder, TextInputBuilder, TextInputStyle, ChannelType, PermissionFlagsBits, OverwriteType,
-} = require('discord.js');
+const { Events, SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder,
+  ModalBuilder, TextInputBuilder, TextInputStyle, ChannelType, PermissionFlagsBits, OverwriteType, } = require('discord.js');
 const config = require('../config');
 const db = require('../db');
 const { E, hasLevel, embed, dm, logAction, setGangNick, canManageRole, sendToChannel } = require('../utils');
@@ -404,6 +402,40 @@ async function closeTicket(i, client, reason = 'Geen reden opgegeven') {
   setTimeout(() => i.channel.delete().catch(() => {}), 4000);
 }
 components.push({ match: (id) => id === 'ticket_close', execute: (i, c) => closeTicket(i, c) });
+components.push({ match: (id) => id === 'ticket_close_left', execute: (i, c) => closeTicket(i, c, 'Lid heeft de server verlaten') });
+
+// ---------- eigenaar van een open ticket verlaat de server ----------
+async function noticeOwnerLeft(ch, t) {
+  await ch.send({
+    embeds: [embed('🚪 Lid heeft de server verlaten', `<@${t.userId}> is niet meer in de Discord.\nDeze ticket kan **gesloten worden** door een bevoegde (Caporegime of hoger) met de knop hieronder.${t.claimedBy ? `\n\n**Geclaimd door:** <@${t.claimedBy}>` : ''}`)],
+    components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('ticket_close_left').setLabel('Ticket sluiten').setEmoji('🔒').setStyle(ButtonStyle.Danger))],
+    allowedMentions: { parse: [] },
+  });
+  t.leftNotified = true; db.setTicket(ch.id, t);
+}
+async function checkTicketOwners(guild, leftId) {
+  for (const ch of guild.channels.cache.values()) {
+    if (ch.type !== ChannelType.GuildText) continue;
+    const t = getTicket(ch);
+    if (!t?.userId) continue;
+    if (leftId) { if (t.userId !== leftId) continue; } else {
+      // bij het opstarten: wie vertrok terwijl de bot uit stond?
+      if (t.leftNotified) continue;
+      const gone = await guild.members.fetch(t.userId).then(() => false).catch((e) => e.code === 10007); // 10007 = geen lid
+      if (!gone) continue;
+    }
+    await noticeOwnerLeft(ch, t).catch((e) => console.error(`Vertrek-melding in #${ch.name} mislukt:`, e.message));
+  }
+}
+function initLeave(client) {
+  client.on(Events.GuildMemberRemove, (m) => {
+    if (m.guild.id === config.guildId) checkTicketOwners(m.guild, m.id).catch((e) => console.error('Ticketcontrole mislukt:', e.message));
+  });
+  client.once(Events.ClientReady, () => {
+    const guild = client.guilds.cache.get(config.guildId);
+    if (guild) setTimeout(() => checkTicketOwners(guild).catch((e) => console.error('Ticketcontrole mislukt:', e.message)), 12000);
+  });
+}
 commands.push({
   level: 'staff',
   data: new SlashCommandBuilder().setName('close').setDescription('Sluit deze ticket')
@@ -450,4 +482,4 @@ commands.push({
   },
 });
 
-module.exports = { commands, components, panelPayload, syncTeamAccess };
+module.exports = { commands, components, panelPayload, syncTeamAccess, initLeave };

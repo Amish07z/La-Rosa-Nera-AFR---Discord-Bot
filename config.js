@@ -99,6 +99,8 @@ module.exports = {
 
   // ===== GANG RANGEN (laagste -> hoogste) =====
   gangRoleId: '1582126144566730904', // La Rosa Nera (algemene gangrol voor alle leden)
+  gangPorto: '333', // vaste gangporto
+  portoPermsRoleId: '1583274356086415532', // porto perms
   ontslagenRoleId: '1582938678748123286', // Automatisch bij ontslag; verwijderd bij heraannemen
 
   // LRN Lead = leiding-rol met volledige rechten. Leiding = deze rol + managementRoleIds (zie hieronder).
@@ -164,7 +166,7 @@ module.exports = {
     messageLogs: '1582125820309147788', // message-logs: verwijderde/bewerkte berichten, voice, leden, bans, server (alles in het logs-kanaal)
     ghostPing: '1582125820309147788',  // ghostping-meldingen (logs-kanaal)
     commands: '1584883560622596097',   // /commands plaatst hier het commands-overzicht
-    porto: '1582122191212777605',      // porto: het "Gang Porto" paneel (wordt aangepast door /portochange)
+    porto: '1582122191212777605',      // porto: het "Gang Porto" paneel (vaste porto, zie gangPorto)
     regels: '1582122249039904769',     // regels voor gangleden (LRN-categorie): Regels + Onderwereld Regels
     ledenlijst: '1582121357364437243', // ledenlijst (live bijgewerkt)
     aangenomen: '1582121529779691530', // aangenomen: ELKE aanname (/aangenomen, "Aannemen" in een sollicitatie-ticket) komt hier, zodat iedereen kan zien wie is aangenomen

@@ -48,7 +48,7 @@ Repo > Settings > Secrets and variables > Actions > New repository secret:
 Typ in Discord, als management:
 1. `/commands` - plaatst het commands-overzicht in het commands-kanaal
 2. `/regels` - plaatst La Rosa Nera regels in het regels-kanaal
-3. `/portochange <frequentie>` - plaatst het porto-bericht in het porto-kanaal (daarna wordt het bij elke wijziging bewerkt)
+3. Het porto-bericht (vaste porto `gangPorto` in config.js) wordt bij het opstarten automatisch geplaatst/bijgewerkt
 4. `/refresh` - plaatst de ledenlijst (optioneel: zet `channels.ledenlijst` in `config.js`)
 
 Bijnaam: `/aangenomen` zet `𝕲𝕾𝕱 | ` voor de naam, `/ontslagen` haalt het weg. De bot heeft hiervoor de permissie **Bijnamen beheren** nodig en zijn rol moet boven de rollen van de leden staan.

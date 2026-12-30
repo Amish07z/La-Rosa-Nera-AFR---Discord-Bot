@@ -1,8 +1,8 @@
-// Gangpot: 1 overzicht per week in het gang-pot kanaal. Caporegime of hoger vinkt af wie bij hem heeft ingeleverd.
-// Nieuwe week (maandag 00:00) = het oude overzicht blijft staan als geschiedenis en er komt een nieuw bericht.
+// Gangpot: 1 vast, klein embed met een dropdown. De namenlijsten zijn alleen zichtbaar voor Caporegime en hoger.
+// Caporegime en hoger hoeven zelf niet te betalen. Nieuwe week (maandag 00:00): lijst leeg, eindoverzicht gaat naar de logs.
 const fs = require('fs');
 const path = require('path');
-const { Events, ActionRowBuilder, ButtonBuilder, ButtonStyle, UserSelectMenuBuilder, AttachmentBuilder } = require('discord.js');
+const { Events, ActionRowBuilder, StringSelectMenuBuilder, UserSelectMenuBuilder, AttachmentBuilder } = require('discord.js');
 const config = require('../config');
 const db = require('../db');
 const { E, embed, hasRoleOrHigher, isFullAccess, isGangExcluded, sendToChannel } = require('../utils');
@@ -10,8 +10,16 @@ const { E, embed, hasRoleOrHigher, isFullAccess, isGangExcluded, sendToChannel }
 const cfg = () => config.gangpot;
 const canReceive = (m) => isFullAccess(m) || hasRoleOrHigher(m, [cfg().kaderVanafRoleId]);
 const canCorrect = (m) => isFullAccess(m) || hasRoleOrHigher(m, config.managementRoleIds);
-const isMember = (m) => !m.user.bot && !isGangExcluded(m)
-  && !(cfg().vrijgesteldRoleIds || []).some((id) => m.roles.cache.has(id))
+
+// Vrijgesteld: Caporegime en alle rangen erboven, Caporegime Jefe, leiding en management
+function exemptIds() {
+  const from = config.ranks.findIndex((r) => r.id === cfg().kaderVanafRoleId);
+  return [cfg().kaderVanafRoleId, ...(from === -1 ? [] : config.ranks.slice(from).map((r) => r.id)),
+    ...(config.extraRanks || []).map((r) => r.id), ...(config.managementRoleIds || []), config.leadRoleId,
+    ...(cfg().vrijgesteldRoleIds || [])].filter(Boolean);
+}
+const isPayer = (m) => !m.user.bot && !isGangExcluded(m)
+  && !exemptIds().some((id) => m.roles.cache.has(id))
   && [config.gangRoleId, ...config.ranks.map((r) => r.id)].some((id) => m.roles.cache.has(id));
 
 // ISO-weeknummer op Nederlandse tijd
@@ -22,54 +30,46 @@ function weekKey(date = new Date()) {
   const week = Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 86400000 + 1) / 7);
   return `${t.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
 }
+const weekName = (key) => `Week ${Number(key.split('-W')[1])}`;
 const pot = () => (db.data.gangpot ||= { week: weekKey(), messageId: null, paid: {} });
 
-// Verdeelt mentions over velden van max 1024 tekens (max `max` velden)
-function fields(name, ids, max) {
-  const chunks = [''];
-  let shown = 0;
-  for (const id of ids) {
-    const part = `<@${id}> `;
-    if ((chunks.at(-1) + part).length > 1000) { if (chunks.length === max) break; chunks.push(''); }
-    chunks[chunks.length - 1] += part; shown++;
-  }
-  if (shown < ids.length) chunks[chunks.length - 1] += `+${ids.length - shown} meer`;
-  return chunks.map((value, n) => ({ name: n ? '\u200b' : name, value: value || '—' }));
-}
-
-function payload(guild, p, closed = false) {
+const nameOf = (guild, id) => guild.members.cache.get(id)?.displayName || `<@${id}>`;
+function status(guild, p) {
   const paid = Object.keys(p.paid);
-  const open = guild.members.cache.filter((m) => isMember(m) && !p.paid[m.id]).map((m) => m.id);
-  const [year, week] = p.week.split('-W');
+  const open = guild.members.cache.filter((m) => isPayer(m) && !p.paid[m.id]).map((m) => m.id);
+  return { paid, open };
+}
+function paidText(guild, p) {
   const byKader = {};
   for (const [id, v] of Object.entries(p.paid)) (byKader[v.by] ||= []).push(id);
+  return Object.entries(byKader).map(([kader, ids]) => `**Ingeleverd bij ${nameOf(guild, kader)} (${ids.length})**\n${ids.map((id) => `✅ ${nameOf(guild, id)}`).join('\n')}`).join('\n\n') || 'Nog niemand heeft ingeleverd.';
+}
+const openText = (guild, ids) => ids.map((id) => `❌ ${nameOf(guild, id)}`).join('\n') || 'Iedereen heeft ingeleverd. 🌹';
+const cut = (t) => (t.length > 4000 ? `${t.slice(0, 3990)}\n…` : t);
 
-  const e = embed('💰 GANGPOT', `Wekelijkse bijdrage t.w.v. **250K $**, in te leveren aan het einde v/d week aan **Caporegime +**\n\n**Week ${Number(week)} (${year})**${closed ? ' • afgesloten' : ''}\n✅ Ingeleverd: **${paid.length}**  •  ❌ ${closed ? 'Niet ingeleverd' : 'Nog niet'}: **${open.length}**`);
-  const list = [];
-  for (const [kader, ids] of Object.entries(byKader).slice(0, 8)) {
-    const name = guild.members.cache.get(kader)?.displayName || 'onbekend';
-    list.push(...fields(`✅ Bij ${name} (${ids.length})`.slice(0, 256), ids, 1));
-  }
-  list.push(...fields(closed ? '❌ Niet ingeleverd' : '❌ Nog niet ingeleverd', open, 2));
-  e.addFields(list.slice(0, 25));
+const menu = () => new ActionRowBuilder().addComponents(
+  new StringSelectMenuBuilder().setCustomId('pot_menu').setPlaceholder('💰 Gangpot: kies een optie...').addOptions(
+    { label: 'Heb ik betaald?', value: 'me', emoji: '🙋', description: 'Alleen jij ziet het antwoord' },
+    { label: 'Bijdrage ontvangen', value: 'add', emoji: '💰', description: 'Caporegime+: vink af wie bij jou inleverde' },
+    { label: 'Wie heeft betaald?', value: 'paid', emoji: '✅', description: 'Caporegime+: per kaderlid' },
+    { label: 'Wie nog niet?', value: 'open', emoji: '❌', description: 'Caporegime+' },
+    { label: 'Registratie ongedaan maken', value: 'undo', emoji: '↩️', description: 'Caporegime+: foutje herstellen' },
+  ));
 
-  // Liever een eigen bestand (assets/gangpot.png): een Discord-link werkt niet meer als het originele bericht wordt verwijderd
+function payload(guild, p) {
+  const { paid, open } = status(guild, p);
+  const e = embed('💰 De Gangpot', `Elke week **250K zwart geld** per lid.\nInleveren vóór het einde van de week bij **Caporegime of hoger**.\n\n**${weekName(p.week)}**  •  ✅ **${paid.length}** betaald  •  ❌ **${open.length}** open`);
   const file = path.join(__dirname, '..', 'assets', 'gangpot.png');
   const local = fs.existsSync(file);
   const img = local ? 'attachment://gangpot.png' : cfg().afbeelding;
   if (img) e.setImage(img);
-
-  const row = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('pot_add').setLabel('Bij mij ingeleverd').setEmoji('💰').setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId('pot_undo').setLabel('Ongedaan maken').setEmoji('↩️').setStyle(ButtonStyle.Secondary),
-  );
   return {
-    embeds: [e], components: closed ? [] : [row], allowedMentions: { parse: [] },
+    content: '', embeds: [e], components: [menu()], allowedMentions: { parse: [] },
     attachments: [], files: local ? [new AttachmentBuilder(file, { name: 'gangpot.png' })] : [],
   };
 }
 
-// Alle updates na elkaar, zodat er nooit twee overzichten tegelijk geplaatst worden
+// Alle updates na elkaar, zodat er nooit twee berichten tegelijk geplaatst worden
 let queue = Promise.resolve(), lastHash = '';
 function refresh(client) {
   queue = queue.then(() => doRefresh(client)).catch((e) => console.error('Gangpot bijwerken mislukt:', e.message));
@@ -86,9 +86,10 @@ async function doRefresh(client) {
     catch (e) { if (e.code !== 10008) throw e; } // 10008 = bericht bestaat niet meer
   }
   if (p.week !== weekKey()) {
-    if (msg) await msg.edit(payload(guild, p, true));
-    Object.assign(p, { week: weekKey(), messageId: null, paid: {} });
-    msg = null;
+    const { open } = status(guild, p);
+    await sendToChannel(client, 'logs', { embeds: [embed(`💰 Gangpot ${weekName(p.week)} afgesloten`, cut(`${paidText(guild, p)}\n\n**Niet ingeleverd (${open.length})**\n${openText(guild, open)}`), config.logColor)] });
+    Object.assign(p, { week: weekKey(), paid: {} });
+    db.save();
   }
   const next = payload(guild, p);
   const hash = JSON.stringify([next.embeds[0].data, next.files.length], (k, v) => (k === 'timestamp' ? undefined : v));
@@ -99,19 +100,31 @@ async function doRefresh(client) {
   db.save();
 }
 
-const select = (id, placeholder) => new ActionRowBuilder().addComponents(
-  new UserSelectMenuBuilder().setCustomId(id).setPlaceholder(placeholder).setMinValues(1).setMaxValues(25));
+const select = (id) => new ActionRowBuilder().addComponents(
+  new UserSelectMenuBuilder().setCustomId(id).setPlaceholder('Zoek en kies leden...').setMinValues(1).setMaxValues(25));
 
 const components = [
   {
-    match: (id) => id === 'pot_add' || id === 'pot_undo',
+    match: (id) => id === 'pot_menu',
     async execute(i) {
-      if (!canReceive(i.member)) return i.reply({ content: '⛔ Alleen Caporegime of hoger kan de gangpot bijhouden.', flags: E });
-      const add = i.customId === 'pot_add';
-      return i.reply({
-        content: add ? '💰 Van wie heb je de bijdrage ontvangen? Je kunt er meerdere kiezen.' : '↩️ Van wie wil je de registratie weghalen?',
-        components: [select(add ? 'pot_select_add' : 'pot_select_undo', 'Zoek en kies leden...')], flags: E,
-      });
+      const keuze = i.values[0];
+      i.message.edit({ components: [menu()] }).catch(() => {}); // dropdown weer leeg zetten
+      const p = pot();
+      if (keuze === 'me') {
+        const entry = p.paid[i.user.id];
+        const text = entry ? `✅ Je hebt deze week betaald (bij <@${entry.by}>).`
+          : isPayer(i.member) ? '❌ Je hebt deze week nog **niet** betaald. Lever 250K zwart geld in bij Caporegime of hoger.'
+            : '🎖️ Jij hoeft niet in te leveren.';
+        return i.reply({ content: text, flags: E, allowedMentions: { parse: [] } });
+      }
+      if (!canReceive(i.member)) return i.reply({ content: '⛔ Alleen Caporegime of hoger kan dit.', flags: E });
+      if (keuze === 'add') return i.reply({ content: '💰 Van wie heb je het zwart geld ontvangen? Je kunt er meerdere kiezen.', components: [select('pot_select_add')], flags: E });
+      if (keuze === 'undo') return i.reply({ content: '↩️ Van wie wil je de registratie weghalen?', components: [select('pot_select_undo')], flags: E });
+      const { paid, open } = status(i.guild, p);
+      const e = keuze === 'paid'
+        ? embed(`✅ Betaald • ${weekName(p.week)} (${paid.length})`, cut(paidText(i.guild, p)), config.logColor)
+        : embed(`❌ Nog niet betaald • ${weekName(p.week)} (${open.length})`, cut(openText(i.guild, open)));
+      return i.reply({ embeds: [e], flags: E, allowedMentions: { parse: [] } });
     },
   },
   {
@@ -127,10 +140,10 @@ const components = [
         const entry = p.paid[id];
         if (add) {
           const m = await i.guild.members.fetch(id).catch(() => null);
-          if (!m || !isMember(m)) skipped.push(`<@${id}> (geen ganglid)`);
-          else if (entry) skipped.push(`<@${id}> (al ingeleverd bij <@${entry.by}>)`);
+          if (!m || !isPayer(m)) skipped.push(`<@${id}> (hoeft niet te betalen)`);
+          else if (entry) skipped.push(`<@${id}> (al betaald bij <@${entry.by}>)`);
           else { p.paid[id] = { by: i.user.id, at: Date.now() }; done.push(`<@${id}>`); }
-        } else if (!entry) skipped.push(`<@${id}> (stond niet op ingeleverd)`);
+        } else if (!entry) skipped.push(`<@${id}> (stond niet op betaald)`);
         else if (entry.by !== i.user.id && !canCorrect(i.member)) skipped.push(`<@${id}> (alleen <@${entry.by}> of Caporegime Jefe+ kan dit)`);
         else { delete p.paid[id]; done.push(`<@${id}>`); }
       }
@@ -152,4 +165,4 @@ function init(client) {
   });
 }
 
-module.exports = { commands: [], components, init, refresh, weekKey, payload };
+module.exports = { commands: [], components, init, refresh, weekKey, payload, isPayer };

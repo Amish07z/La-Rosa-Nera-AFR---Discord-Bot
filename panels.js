@@ -51,30 +51,20 @@ async function upsertPanelNow(client, key, { want = null, fallback = null, adopt
 
 // ================= PORTO =================
 function buildPorto() {
-  const p = db.data.porto;
-  const e = embed('📻 La Rosa Nera Gang Porto', null, config.logColor).addFields(
-    { name: 'Huidige frequentie', value: '```\n' + (p ? p.frequentie : 'Niet ingesteld') + '\n```' },
-    {
-      name: 'Regels',
-      value: [
-        '> 1. Deel de porto **nooit** met iemand buiten de gang.',
-        '> 2. **Iedereen** met een gang-rol moet in de porto zitten.',
-        '> 3. Alleen de leiding kan de frequentie aanpassen: via de knop hieronder (of `/portochange`).',
-      ].join('\n'),
-    },
-    { name: '​', value: p ? `Laatst gewijzigd: <t:${Math.floor(p.changedAt / 1000)}:R>` : 'Laatst gewijzigd: nog nooit' },
+  return embed('📻 La Rosa Nera Gang Porto', `Onze vaste gangporto. Hij verandert **niet**.\n# 📡 ${config.gangPorto}`, config.logColor).addFields(
+    { name: '✅ Heb je de LRN-rol ingame?', value: `Dan kun je er direct in. Alleen met de ingame gangrol kom je in de porto. (<@&${config.gangRoleId}>)` },
+    { name: `🎟️ Heb je porto perms?`, value: `<@&${config.portoPermsRoleId}> zonder ingame LRN-rol? Doe dit:\n**1.** Vraag een kaderlid **tijdelijk** om de LRN-rol ingame.\n**2.** Ga de porto in op **${config.gangPorto}**.\n**3.** Klaar? Laat het kaderlid de rol **weer weghalen**. Dat is verplicht.` },
+    { name: '⚠️ Let op', value: 'Deel de porto **nooit** met iemand buiten de gang.' },
   );
-  if (p) e.setTimestamp(p.changedAt);
-  return e;
 }
-// Knop onder het porto-bericht: alleen staff (Kader / Caporegime Jefe+) mag hem gebruiken, dat wordt in de handler gecontroleerd
-const portoComponents = () => [new ActionRowBuilder().addComponents(
-  new ButtonBuilder().setCustomId('porto_change').setLabel('Porto aanpassen').setEmoji('📻').setStyle(ButtonStyle.Danger),
-)];
+const portoPayload = () => ({
+  content: `<@&${config.gangRoleId}> <@&${config.portoPermsRoleId}>`,
+  embeds: [buildPorto()], components: [], allowedMentions: { parse: [] },
+});
 async function updatePortoPanel(client) {
   const want = await getChannel(client, config.channels.porto);
   if (config.channels.porto && !want) throw new Error('Porto-kanaal niet gevonden (check channels.porto in config.js)');
-  return upsertPanel(client, 'porto', { want, adopt: (m) => m.embeds.some((e) => /La Rosa Nera Gang Porto/i.test(e.title || '')) }, { embeds: [buildPorto()], components: portoComponents() });
+  return upsertPanel(client, 'porto', { want, adopt: (m) => m.embeds.some((e) => /La Rosa Nera Gang Porto/i.test(e.title || '')) }, portoPayload());
 }
 
 // ================= REGELS =================
@@ -445,7 +435,6 @@ const OVERZICHT = [
     ['/removewarn <speler> <nummer> <reden>', 'Trek een waarschuwing in (kies uit de lijst)'],
     ['/blacklist <user> <reden> [duur]', 'Blacklist een gebruiker'],
     ['/unblacklist <speler>', 'Haal van de blacklist (kies uit de lijst)'],
-    ['/portochange <frequentie>', 'Wijzig de gang porto'],
     ['/editmax <aantal>', 'Wijzig max gangleden (aannemen blijft altijd mogelijk, boven het max komt een waarschuwing in lead-chat)'],
   ]],
   ['🎫 Ticket Beheer', [
@@ -574,5 +563,5 @@ module.exports = {
   upsertPanel, getChannel,
   buildPorto, updatePortoPanel, buildRegels, postRegels, buildOverzicht, postOverzicht,
   ensureMembers, invalidatePanelCache, gangCount, buildLedenlijst, refreshLedenlijst, scheduleLedenlijst,
-  isLedenRole, buildGangregels, postGangregels, buildStatus, updateStatusPanel, buildMaxPanel, updateMaxPanel, buildBlacklist, updateBlacklistPanel, buildWarns, updateWarnPanel, buildWelkom, buildAfwezig, afwezigComponents, portoComponents, updateAfwezigPanel,
+  isLedenRole, buildGangregels, postGangregels, buildStatus, updateStatusPanel, buildMaxPanel, updateMaxPanel, buildBlacklist, updateBlacklistPanel, buildWarns, updateWarnPanel, buildWelkom, buildAfwezig, afwezigComponents, updateAfwezigPanel,
 };

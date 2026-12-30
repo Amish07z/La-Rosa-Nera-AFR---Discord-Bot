@@ -3,7 +3,7 @@ const config = require('../config');
 const db = require('../db');
 const { E, embed, announce, dm, canManageRole, logAction, setGangNick, addZicht, addZichtPrive, vis, hasLevel, isFullAccess, sendToChannel } = require('../utils');
 const { clearWarnsOnDismissal } = require('../gangactions');
-const { updatePortoPanel, buildLedenlijst, refreshLedenlijst, scheduleLedenlijst, gangCount, updateAfwezigPanel, afwezigComponents } = require('../panels');
+const { buildLedenlijst, refreshLedenlijst, scheduleLedenlijst, gangCount, updateAfwezigPanel, afwezigComponents } = require('../panels');
 
 const commands = [];
 const components = [];
@@ -370,59 +370,6 @@ commands.push({
     const roleOk = await setActief(i, true, 'Weer aanwezig gemeld');
     if (!roleOk) i.followUp({ content: '⚠️ Je Actief/Non-actief-rol kon niet worden gewisseld (bot-rol staat niet boven die rollen, of de bot mist *Rollen beheren*). Laat dit door een beheerder regelen.', flags: E }).catch(() => {});
     logAction(client, i, '✅ Weer aanwezig', `${i.user} is weer aanwezig.`);
-  },
-});
-
-// ---------- porto aanpassen (gedeeld door /portochange en de knop onder het porto-bericht) ----------
-const PORTO_RE = /^[0-9A-Za-z][0-9A-Za-z .,:-]{0,19}$/;
-// i = interaction die al deferReply({ flags: E }) heeft gedaan, of nog niet beantwoord is (command)
-async function applyPorto(i, client, freq) {
-  const huidig = db.data.porto?.frequentie;
-  if (huidig === freq && db.data.panels.porto) return i.editReply(`⛔ De porto staat al op **${freq}**.`);
-  const old = db.setPorto(freq);
-  try {
-    const res = await updatePortoPanel(client);
-    if (!res) throw new Error('Geen porto-kanaal ingesteld (channels.porto in config.js).');
-  } catch (err) {
-    return i.editReply(`⚠️ Frequentie opgeslagen (**${freq}**), maar het porto-bericht kon niet worden bijgewerkt: ${err.message}`);
-  }
-  await i.editReply(`✅ Porto gewijzigd naar **${freq}** en het porto-kanaal is bijgewerkt.`);
-  logAction(client, i, '📻 Porto gewijzigd', `Van **${old ?? 'onbekend'}** naar **${freq}**.`);
-}
-
-// ---------- /portochange (blijft werken naast de knop) ----------
-commands.push({
-  level: 'staff',
-  data: new SlashCommandBuilder().setName('portochange').setDescription('Wijzig de gang porto (past het porto-kanaal aan)')
-    .addStringOption((o) => o.setName('frequentie').setDescription('Nieuwe frequentie, bijv. 642').setRequired(true).setMaxLength(20)),
-  async execute(i, client) {
-    const freq = i.options.getString('frequentie').trim();
-    if (!PORTO_RE.test(freq)) return deny(i, 'Ongeldige frequentie. Gebruik alleen cijfers/letters, bijv. `642`.');
-    await i.deferReply({ flags: E });
-    return applyPorto(i, client, freq);
-  },
-});
-
-// Knop "Porto aanpassen": zelfde rechten als /portochange (staff = Kader of Caporegime Jefe en hoger)
-components.push({
-  match: (id) => id === 'porto_change',
-  async execute(i) {
-    if (!hasLevel(i.member, 'staff')) return deny(i, 'Alleen het Kader of Caporegime Jefe en hoger kan de porto aanpassen.');
-    const input = new TextInputBuilder().setCustomId('freq').setLabel('Nieuwe frequentie').setStyle(TextInputStyle.Short)
-      .setRequired(true).setMaxLength(20).setPlaceholder('bijv. 642');
-    const cur = db.data.porto?.frequentie;
-    if (cur) input.setValue(String(cur).slice(0, 20));
-    return i.showModal(new ModalBuilder().setCustomId('porto_modal').setTitle('Porto aanpassen').addComponents(new ActionRowBuilder().addComponents(input)));
-  },
-});
-components.push({
-  match: (id) => id === 'porto_modal',
-  async execute(i, client) {
-    if (!hasLevel(i.member, 'staff')) return deny(i, 'Alleen het Kader of Caporegime Jefe en hoger kan de porto aanpassen.');
-    const freq = i.fields.getTextInputValue('freq').trim();
-    if (!PORTO_RE.test(freq)) return deny(i, 'Ongeldige frequentie. Gebruik alleen cijfers/letters, bijv. `642`.');
-    await i.deferReply({ flags: E });
-    return applyPorto(i, client, freq);
   },
 });
 
