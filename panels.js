@@ -84,6 +84,16 @@ function buildRegels() {
         ]),
       },
       {
+        name: '🏠 Regels omtrent gangterrein/ganghuis',
+        value: nr([
+          'Zet je auto op het terrein **ten alle tijden in de garage**.',
+          'Laat je auto **nooit** midden op de oprit staan.',
+          'Het is **verboden te schieten** op het terrein. Doe je dit toch, dan volgt **ontslag + newlife**.',
+          'Trek **nooit een wapen** op het terrein. Doe je dit toch, dan krijg je een **warn + demote**.',
+          'Gekloot op het gangterrein wordt **niet getolereerd**.',
+        ]),
+      },
+      {
         name: 'Regels omtrent discord',
         value: nr([
           'Het is verboden om ingame informatie te verkrijgen via de discord. (denk hierbij aan ik heb een revive nodig ben dood of ben net geript door...)',
