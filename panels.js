@@ -68,101 +68,74 @@ async function updatePortoPanel(client) {
 }
 
 // ================= REGELS =================
-const nr = (lines) => lines.map((l, n) => `**${n + 1}:** ${l}`).join('\n');
+// Alle regels staan in 1 embed. Elk blok is een eigen veld met een grote kop en witregels tussen de regels.
+const blok = (titel, regels) => ({
+  name: '\u200b',
+  value: `### ${titel}\n${regels.map((r) => `🔹 ${r}`).join('\n\n')}`,
+});
 
 function buildRegels() {
-  const e1 = embed('📜 La Rosa Nera Regels',
-    `<@&${config.gangRoleId}>\n\nAls je aangenomen word tot proefperiode dien je akkoord te gaan met alle onderstaande regels! En zal jij je hier aan moeten houden.\nZodra dit niet gebeurd, zal dit negatieve gevolgen hebben.`, config.logColor)
+  return [embed('📜 La Rosa Nera Regels',
+    `<@&${config.gangRoleId}>\n\nWord je aangenomen op proef, dan ga je akkoord met alle onderstaande regels en houd je je hieraan. Doe je dat niet, dan heeft dit negatieve gevolgen.`, config.logColor)
     .addFields(
-      {
-        name: 'Algemeen',
-        value: nr([
-          'Als je La Rosa Nera wilt verlaten overleg je dat eerst met de leiding.',
-          'Je geeft nooit informatie over La Rosa Nera aan andere spelers/politie, gebeurt dit wel word je per direct uit La Rosa Nera gegooit en opgespoort ingame.',
-          'Je gaat niet met andere gangs om (alleen met toestemming van de leiding).',
-          'Je brengt nooit iemand zomaar naar ons ganghuis/andere gebieden van La Rosa Nera. Alleen met toestemming van de leiding, gebeurt dit wel word je gekicked en opgespoort ingame.',
-        ]),
-      },
-      {
-        name: '🏠 Regels omtrent gangterrein/ganghuis',
-        value: nr([
-          'Zet je auto op het terrein **ten alle tijden in de garage**.',
-          'Laat je auto **nooit** midden op de oprit staan.',
-          'Het is **verboden te schieten** op het terrein. Doe je dit toch, dan volgt **ontslag + newlife**.',
-          'Trek **nooit een wapen** op het terrein. Doe je dit toch, dan krijg je een **warn + demote**.',
-          'Gekloot op het gangterrein wordt **niet getolereerd**.',
-        ]),
-      },
-      {
-        name: 'Regels omtrent discord',
-        value: nr([
-          'Het is verboden om ingame informatie te verkrijgen via de discord. (denk hierbij aan ik heb een revive nodig ben dood of ben net geript door...)',
-          'Het is verboden om van een call gebruik te maken terwijl je ingame bent. Je joined Altijd La Rosa Nera Ingame Voice in de gang discord als je ingame bent! (met uitzondering van redzone of een andere server)',
-          'Het is verboden om leden te kleineren en of te pesten. Als jij je gepest voelt neem dan contact op met de leiding.',
-        ]),
-      },
-      {
-        name: 'Regels omtrent porto/portoprotocollen',
-        value: nr([
-          'Als er meerdere personen in de gang porto zitten zeg je alleen iets als het belangrijk is. Geen onnodige onzin praat bijv: ik heb zoveel geld en auto’s etc.',
-          'Je luistert ten alle tijden naar de leiding als die iets wil zeggen is het stil.',
-          'Als de porto geïnfiltreerd is of lijkt door politie of andere spelers zeg je dat. Dan zal de persoon met de hoogste rang het nieuwe porto kanaal aangeven in La Rosa Nera Discord.',
-          'Je geeft nooit ons porto nummer door aan andere mensen zonder toestemming van de leiding. (zodra je iemand buiten La Rosa Nera mee wil chillen ga je in een ander porto kanaal).',
-        ]),
-      },
-    );
-
-  const e2 = embed('🕶️ La Rosa Nera Onderwereld Regels', nr([
-    'Ga je ingame of ben je ingame? Ben je verplicht om La Rosa Nera ingame voice te joinen in de gang discord van La Rosa Nera.',
-    'Ben je dood of word je geript werk je netjes mee en MAG je 7 sec tijd rekken. Na dat je bent geript call je het rustig in porto en hunten wij die flikkers die jou hebben geript.',
-    'Verbreek jij een onderwereld regel, bijvoorbeeld niet ingame voice gaan krijg je een per directe warn met een notatie erbij.',
-  ]) + '\n\n# ALTIJD IN (https://discord.com/channels/861598722260598784/1582113076151324702) ZITTEN ALS JE INGAME BENT.  Dit is de porto OOC van de amersfoort onderwereld discord (https://discord.gg/zV6kEPQdQ). In dit kanaal zit je als je ingame bent en je zit hier ALTIJD op mute / deafen.', config.logColor).addFields(
-    {
-      name: 'Contacten/connecties',
-      value: nr([
-        'Je mag alleen contacten binnen de overheid hebben als die in het voordeel zijn van La Rosa Nera bijvoorbeeld dat ze informatie geven of andere voordelen. Verder niet.',
+      blok('📌 Algemeen', [
+        'Wil je La Rosa Nera verlaten? Overleg dat eerst met de leiding.',
+        'Geef nooit informatie over La Rosa Nera aan andere spelers of politie. Doe je dit wel, dan word je er per direct uit gegooid en ingame opgespoord.',
+        'Ga niet met andere gangs om, alleen met toestemming van de leiding.',
         'Contacten binnen andere organisaties mogen alleen als je dit aangeeft bij de leiding.',
       ]),
-    },
-    {
-      name: '​',
-      value: 'Bij overtreding van een regel zal er een sanctie kunnen worden opgelegd. De straf hangt van de situatie af, dit kan van mondelingen waarschuwing oplopen tot een kick. Bij de meeste gevallen word je opgespoort ingame en vermoord ingame.',
-    },
-  );
-  return [e1, e2];
+      blok('🏠 Gangterrein & ganghuis', [
+        'Zet je auto op het terrein **ten alle tijden in de garage**.',
+        'Laat je auto **nooit** midden op de oprit staan.',
+        'Schieten op het terrein is **verboden**: **ontslag + newlife**.',
+        'Trek **nooit een wapen** op het terrein: **warn + demote**.',
+        'Gekloot op het gangterrein wordt **niet getolereerd**.',
+      ]),
+      blok('🎙️ Ingame voice', [
+        `Ben je ingame? Dan zit je **ALTIJD** in <#1582113076151324702> in de La Rosa Nera Discord (uitzondering: redzone of een andere server).`,
+        'Dit is de porto OOC van de [Amersfoort onderwereld Discord](https://discord.gg/zV6kEPQdQ). Je zit hier **altijd op mute / deafen**.',
+        'Gebruik geen andere call terwijl je ingame bent.',
+        'Verbreek je een onderwereldregel (bijv. niet in ingame voice gaan), dan krijg je per direct een warn met notatie.',
+      ]),
+      blok('💬 Discord & porto', [
+        'Vraag geen ingame informatie via Discord (bijv. "ik heb een revive nodig" of "ik ben net geript door...").',
+        'Kleineer of pest geen leden. Voel je je gepest? Neem contact op met de leiding.',
+        'Zitten er meerdere personen in de gangporto? Zeg alleen iets als het belangrijk is, geen onzin over geld, auto\u2019s etc.',
+        'Luister altijd naar de leiding. Wil die iets zeggen, dan is het stil.',
+      ]),
+      blok('🚗 Rijden', [
+        'Activeren we, dan rijden we **altijd met z\u2019n allen**. Zo kunnen we elkaar backen en winnen we meer fights.',
+        'Wil je dat een maatje meedoet? Dat wordt per situatie door **Kader** bekeken. Laat **nooit** zomaar mensen zonder toestemming met ons meerijden.',
+      ]),
+      blok('🔫 Rippen', [
+        'Heb je iemand zijn benen, dan hands-up je die persoon ook. De rest houdt in zijn voertuig 360 om het scenario heen, zodat we niet ineens vanuit verschillende kanten geveegd kunnen worden.',
+        'Zeg je dat we reden hebben op iemand? Dan moet je daar een **geldige clip** van hebben. Heb je die achteraf niet, dan neem jij de sancties op je.',
+      ]),
+      blok('⚖️ Ruzies & sancties', [
+        'Ruzie met iemand binnen de gang? Maak een **ticket** aan. De leiding kijkt ernaar en geeft sancties (rol maakt niet uit).',
+        'Bij overtreding van een regel kan een sanctie volgen, van mondelinge waarschuwing tot kick, afhankelijk van de situatie. Meestal word je ingame opgespoord en vermoord.',
+      ]),
+    )];
 }
 async function postRegels(client) {
   const want = await getChannel(client, config.channels.regels);
   if (!want) throw new Error('Regels-kanaal niet gevonden (check channels.regels in config.js)');
-  return upsertPanel(client, 'regels', { want, adopt: (m) => m.embeds.some((e) => /La Rosa Nera Regels|La Rosa Nera Onderwereld Regels/i.test(e.title || '')) }, { embeds: buildRegels() });
+  await removeOldGangregels(client);
+  return upsertPanel(client, 'regels', { want, adopt: (m) => m.embeds.some((e) => /La Rosa Nera Regels/i.test(e.title || '')) }, { embeds: buildRegels() });
 }
 
-// ================= GANG REGELS (rijden / rippen / ruzies) =================
-function buildGangregels() {
-  return embed('📋 La Rosa Nera Gang Regels', null, config.logColor).addFields(
-    {
-      name: 'Met ze alle rijden',
-      value: '> We moeten ten allen tijden met z\'n allen rijden wanneer we activeren. Dit is zo omdat we elkaar dan ten alle tijden kunnen backen en in moeilijke situaties met ze alle bij elkaar zijn waardoor we meer fights winnen.',
-    },
-    {
-      name: 'Rippen',
-      value: '> Wanneer iemand een persoon benen heeft dient hij die persoon ook te hands-uppen. De rest moet in z\'n voertuig 360 houden om het scenario heen zodat we niet als floppers allemaal gefeegd kunnen worden.',
-    },
-    {
-      name: 'Rippen met reden',
-      value: '> Als iemand zegt we hebben reden moet die persoon clip hebben. Indien we geen clip hebben kunnen we hier niet op handhaven wegens gang-strike.',
-    },
-    {
-      name: 'Ruzies',
-      value: '> Als je ruzie hebt met iemand binnen de gang moet je een ticket aanmaken. Dan zal de leiding ernaar kijken en bijbehorende sancties geven (rol maakt niet uit).',
-    },
-  );
+// De losse gang-regels zitten nu in de regels-embed: verwijder het oude bericht.
+async function removeOldGangregels(client) {
+  const ref = db.data.panels.gangregels;
+  if (!ref) return;
+  const ch = await getChannel(client, ref.channelId);
+  const msg = await ch?.messages?.fetch(ref.messageId).catch(() => null);
+  if (msg) await msg.delete().catch(() => {});
+  delete db.data.panels.gangregels;
+  db.save();
 }
-async function postGangregels(client) {
-  const want = await getChannel(client, config.channels.gangregels);
-  if (!want) throw new Error('Gangregels-kanaal niet gevonden (check channels.gangregels in config.js)');
-  return upsertPanel(client, 'gangregels', { want, adopt: (m) => m.embeds.some((e) => /La Rosa Nera Gang Regels/i.test(e.title || '')) }, { embeds: [buildGangregels()] });
-}
+// /gangregels en /refresh werken gewoon de ene regels-embed bij
+const postGangregels = (client) => postRegels(client);
 
 // ================= BLACKLIST-LIJST (1 embed, wordt bijgewerkt) =================
 const dtNL = (ms) => {
@@ -571,7 +544,7 @@ const isLedenRole = (id) => (config.gangExcludedRoleIds || []).includes(id) || i
 
 module.exports = {
   upsertPanel, getChannel,
-  buildPorto, updatePortoPanel, buildRegels, postRegels, buildOverzicht, postOverzicht,
+  buildPorto, updatePortoPanel, buildRegels, postRegels, postGangregels, removeOldGangregels, buildOverzicht, postOverzicht,
   ensureMembers, invalidatePanelCache, gangCount, buildLedenlijst, refreshLedenlijst, scheduleLedenlijst,
-  isLedenRole, buildGangregels, postGangregels, buildStatus, updateStatusPanel, buildMaxPanel, updateMaxPanel, buildBlacklist, updateBlacklistPanel, buildWarns, updateWarnPanel, buildWelkom, buildAfwezig, afwezigComponents, updateAfwezigPanel,
+  isLedenRole, buildStatus, updateStatusPanel, buildMaxPanel, updateMaxPanel, buildBlacklist, updateBlacklistPanel, buildWarns, updateWarnPanel, buildWelkom, buildAfwezig, afwezigComponents, updateAfwezigPanel,
 };

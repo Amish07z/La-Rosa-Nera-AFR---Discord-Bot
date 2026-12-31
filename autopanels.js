@@ -33,9 +33,9 @@ async function ensure(client, key, channelId, adopt, payload) {
 
 async function run(client) {
   const guild = client.guilds.cache.get(config.guildId);
+  await panels.removeOldGangregels(client).catch(() => {});
   const jobs = [
     ['regels', config.channels.regels, (m) => m.embeds.some((e) => /Nera Regels|Onderwereld Regels/i.test(e.title || '')), () => ({ embeds: panels.buildRegels() })],
-    ['gangregels', config.channels.gangregels, (m) => m.embeds.some((e) => /Gang Regels/i.test(e.title || '')), () => ({ embeds: [panels.buildGangregels()] })],
     ['commands', config.channels.commands, (m) => m.embeds.some((e) => /Bot Commands Overzicht/i.test(e.title || '')), () => ({ embeds: [panels.buildOverzicht(client)] })],
     ['tickets', config.channels.tickets, (m) => m.embeds.some((e) => /Tickets/i.test(e.title || '')) && m.components?.length > 0, () => panelPayload()],
   ];
