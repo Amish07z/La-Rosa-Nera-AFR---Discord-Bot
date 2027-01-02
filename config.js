@@ -189,6 +189,7 @@ module.exports = {
   },
 
   // Kanalen zonder eigen ID gebruiken het logs-kanaal als vangnet (alleen voor automatische meldingen)
+  meldRoleId: '1582128984093884466', // deze rol (El Jefe) wordt getagd bij elke aanname en elk ontslag
   logFallbackKeys: ['aangenomen', 'ontslagen'],
 
   // ===== GANGPOT =====

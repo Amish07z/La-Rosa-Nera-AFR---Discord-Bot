@@ -1,4 +1,5 @@
 const { Events, ActivityType, AuditLogEvent } = require('discord.js');
+const { stijl, veld, citaat, avatar } = require('../stijl');
 const config = require('../config');
 const { register } = require('../loader');
 const { canUseCommand, requiredText, embed, E, sendToChannel, dm, canManageRole, isDismissedMember } = require('../utils');
@@ -207,7 +208,8 @@ on(client, Events.GuildMemberRemove, async (member) => {
   // Discord verlaten = ontslag: vastleggen in de ontslaghistorie en warns uit het warn-overzicht halen
   db.setDismissal(member.id, { date: Date.now(), by: client.user.id, reason: 'Discord verlaten', previousRank: rank ? rank.name : 'geen' });
   await clearWarnsOnDismissal(client, member.guild, member.id, 'Gang verlaten: warns gewist').catch((e) => console.error('Warns wissen na vertrek mislukt:', e.message));
-  const e = embed('📤 Ontslagen', `**Speler:** <@${member.id}> (\`${member.user?.username || member.id}\`)\n**Vorige rang:** ${rank ? rank.name : 'geen'}\n**Door:** Automatisch (bot)\n**Reden:** Discord verlaten\n**Verwijderde rollen:** ${roles.map((r) => r.name).join(', ')}`);
+  const e = stijl(embed('❌ Ontslagen', `<@${member.id}> hoort niet meer bij de familie.`, config.color), 'ontslagen', { thumb: avatar(member.user) })
+    .addFields(veld('Lid', `<@${member.id}> (\`${member.user?.username || member.id}\`)`), veld('Was', `\`${rank ? rank.name : 'geen'}\``), veld('Ontslagen door', 'Automatisch (bot)'), citaat('Reden', 'Discord verlaten'));
   sendToChannel(client, 'ontslagen', { embeds: [e] });
 });
 // Lid verlaat de server: melding in het leave-kanaal (config.channels.leave)

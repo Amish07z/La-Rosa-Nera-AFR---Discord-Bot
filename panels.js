@@ -53,10 +53,10 @@ async function upsertPanelNow(client, key, { want = null, fallback = null, adopt
 
 // ================= PORTO =================
 function buildPorto() {
-  return embed('📻 La Rosa Nera Gang Porto', `Onze vaste gangporto. Hij verandert **niet**.\n# 📡 ${config.gangPorto}`, config.logColor).addFields(
-    { name: '✅ Heb je de LRN-rol ingame?', value: `Dan kun je er direct in. Alleen met de ingame gangrol kom je in de porto. (<@&${config.gangRoleId}>)` },
-    { name: `🎟️ Heb je porto perms?`, value: `<@&${config.portoPermsRoleId}> zonder ingame LRN-rol? Doe dit:\n**1.** Vraag een kaderlid **tijdelijk** om de LRN-rol ingame.\n**2.** Ga de porto in op **${config.gangPorto}**.\n**3.** Klaar? Laat het kaderlid de rol **weer weghalen**. Dat is verplicht.` },
-    { name: '⚠️ Let op', value: 'Deel de porto **nooit** met iemand buiten de gang.' },
+  return stijl(embed('📻 Gang Porto', `Onze vaste gangporto, hij verandert **niet**.\n# 📡 ${config.gangPorto}`, config.logColor), 'porto').addFields(
+    { name: '\u200b', value: `### ✅ Heb je de LRN-rol ingame?\n> Dan kun je er direct in. Alleen met de ingame gangrol kom je in de porto. (<@&${config.gangRoleId}>)` },
+    { name: '\u200b', value: `### 🎟️ Heb je porto perms?\n<@&${config.portoPermsRoleId}> zonder ingame LRN-rol? Doe dit:\n\n\`1\` Vraag een kaderlid **tijdelijk** om de LRN-rol ingame.\n\`2\` Ga de porto in op **${config.gangPorto}**.\n\`3\` Klaar? Laat het kaderlid de rol **weer weghalen**. Dat is verplicht.` },
+    { name: '\u200b', value: '### ⚠️ Let op\n> Deel de porto **nooit** met iemand buiten de gang.' },
   );
 }
 const portoPayload = () => ({
@@ -66,7 +66,7 @@ const portoPayload = () => ({
 async function updatePortoPanel(client) {
   const want = await getChannel(client, config.channels.porto);
   if (config.channels.porto && !want) throw new Error('Porto-kanaal niet gevonden (check channels.porto in config.js)');
-  return upsertPanel(client, 'porto', { want, adopt: (m) => m.embeds.some((e) => /La Rosa Nera Gang Porto/i.test(e.title || '')) }, portoPayload());
+  return upsertPanel(client, 'porto', { want, adopt: (m) => m.embeds.some((e) => /Gang Porto/i.test(e.title || '')) }, portoPayload());
 }
 
 // ================= REGELS =================
@@ -532,20 +532,22 @@ async function buildLedenlijst(guild) {
   for (const r of [...ranksAll].reverse()) {
     const role = guild.roles.cache.get(r.id);
     const l = sorted(byRank.get(r.id));
-    blocks.push(`${r.emoji || ''} **${role?.name || r.name}** (${l.length})\n${l.join('\n') || '—'}`);
+    blocks.push(`### ${r.emoji || ''} ${role?.name || r.name}  \`${l.length}\`\n> ${l.join('\n> ') || '—'}`);
   }
-  if (rankless.length) blocks.push(`**Zonder rang** (${rankless.length})\n${sorted(rankless).join('\n')}`);
+  if (rankless.length) blocks.push(`### Zonder rang  \`${rankless.length}\`\n> ${sorted(rankless).join('\n> ')}`);
+  const totaal = [...byRank.values()].reduce((n, l) => n + l.length, rankless.length);
+  blocks.unshift(`**Totaal:** \`${totaal}\` leden`);
   // Past alles niet in 1 embed (4096 tekens)? Dan een vervolg-embed in hetzelfde bericht.
   const pages = []; let cur = '';
   for (const bl of blocks) {
     if (cur && (cur + '\n\n' + bl).length > 3900) { pages.push(cur); cur = bl; } else cur += (cur ? '\n\n' : '') + bl;
   }
   pages.push(cur);
-  return pages.slice(0, 10).map((d, n) => embed(n === 0 ? '📋 La Rosa Nera Ranglijst' : null, d));
+  return metKop(pages.slice(0, 10).map((d, n) => embed(n === 0 ? '📋 La Rosa Nera Ranglijst' : null, d, config.logColor)), 'ledenlijst');
 }
 async function refreshLedenlijst(client, guild, fallback = null) {
   const want = await getChannel(client, config.channels.ledenlijst);
-  return upsertPanel(client, 'ledenlijst', { want, fallback, adopt: (m) => m.embeds.some((e) => /La Rosa Nera.*ledenlijst|ledenlijst/i.test(e.title || '')) }, { embeds: await buildLedenlijst(guild) });
+  return upsertPanel(client, 'ledenlijst', { want, fallback, adopt: (m) => m.embeds.some((e) => /ledenlijst|La Rosa Nera Ranglijst/i.test(e.title || '')) }, { embeds: await buildLedenlijst(guild) });
 }
 // Na aannemen/ontslaan/promo/demote: lijst bijwerken (kleine vertraging zodat Discord de rollen heeft doorgevoerd)
 let ledenTimer = null;

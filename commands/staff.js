@@ -227,7 +227,7 @@ commands.push({
   async execute(i) {
     await i.deferReply({ ...vis(i) });
     const embeds = await buildLedenlijst(i.guild);
-    return i.editReply({ embeds });
+    return i.editReply(metBanner({ embeds }));
   },
 });
 

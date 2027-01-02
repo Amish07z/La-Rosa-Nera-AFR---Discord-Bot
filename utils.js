@@ -104,13 +104,20 @@ function embed(title, description, color = config.color) {
   return e;
 }
 
+// Meldingen van aanname en ontslag taggen altijd El Jefe (config.meldRoleId)
+function metMeldTag(key, payload) {
+  const rol = config.meldRoleId;
+  if (!rol || !['aangenomen', 'ontslagen'].includes(key)) return payload;
+  return { ...payload, content: [payload.content, `<@&${rol}>`].filter(Boolean).join(' '), allowedMentions: { parse: ['users'], roles: [rol] } };
+}
+
 async function sendToChannel(client, key, payload) {
   // Geen eigen kanaal ingesteld? Dan voor automatische meldingen het logs-kanaal gebruiken (config.logFallbackKeys)
   const id = config.channels[key] || ((config.logFallbackKeys || []).includes(key) ? config.channels.logs : '');
   if (!id) return null;
   const ch = client.channels.cache.get(id) || await client.channels.fetch(id).catch(() => null);
   if (!ch) return null;
-  return ch.send(metBanner(payload)).catch(() => null);
+  return ch.send(metBanner(metMeldTag(key, payload))).catch(() => null);
 }
 
 // ---- Log in de stijl van La Rosa Nera Bot: titel, omschrijving, avatar rechts, velden Gebruiker / Kanaal / Datum ----
@@ -166,7 +173,7 @@ async function announce(i, client, key, emb, content) {
   const payload = { ...(content ? { content } : {}), embeds: [emb] };
   const id = config.channels[key];
   let msg = id ? await sendToChannel(client, key, payload) : null;
-  if (!msg && i.channel?.isTextBased()) msg = await i.channel.send(metBanner(payload)).catch(() => null);
+  if (!msg && i.channel?.isTextBased()) msg = await i.channel.send(metBanner(metMeldTag(key, payload))).catch(() => null);
   const response = msg
     ? { content: `✅ Embed geplaatst in ${msg.channelId === i.channelId ? 'dit kanaal' : `<#${msg.channelId}>`}.`, flags: E }
     : { content: '⚠️ De embed kon niet in een kanaal worden geplaatst. Controleer of de bot berichten en embeds mag versturen.', flags: E };

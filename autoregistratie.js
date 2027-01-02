@@ -3,6 +3,7 @@
 // - Een rang wisselen (promo/demote) telt niet, zolang het lid nog een gangrol of rang heeft.
 // - /aangenomen, /ontslagen, sollicitatie-knop en auto-kick melden zichzelf al: die worden niet dubbel geregistreerd.
 // - Wijzigingen terwijl de bot uit stond worden bij het opstarten alsnog gemeld.
+const { stijl, veld, citaat, avatar } = require('./stijl');
 const { Events, AuditLogEvent } = require('discord.js');
 const config = require('./config');
 const db = require('./db');
@@ -45,7 +46,9 @@ async function registerHire(client, guild, userId, member, ids, who, offline) {
     if (old && member.roles.cache.has(old.id) && canManageRole(guild, old)) await member.roles.remove(old, why).catch(() => {});
     await setGangNick(member, true, why);
   }
-  const e = embed('🌹 Welkom bij La Rosa Nera!', `**Speler:** <@${userId}>\n**Rang:** ${rankName(ids)}\n**Door:** Automatisch (bot)\n**Reden:** Automated (rollen toegevoegd${offline ? ' terwijl de bot uit stond' : ''})\n**Toegevoegde rollen:** ${roleNames(guild, ids)}\n**Rollen aangepast door:** ${who}`, config.logColor);
+  const e = stijl(embed('✅ Aangenomen', `Welkom bij de familie, <@${userId}>! 🌹`, config.logColor), 'aangenomen', { thumb: avatar(member?.user) })
+    .addFields(veld('Lid', `<@${userId}>`), veld('Rang', `\`${rankName(ids)}\``), veld('Aangenomen door', who === 'onbekend' ? 'Automatisch (bot)' : who),
+      citaat('Reden', `Rollen toegevoegd${offline ? ' terwijl de bot uit stond' : ''}`));
   if (member) await dm(member.user, e);
   await sendToChannel(client, 'aangenomen', { content: `<@${userId}>`, embeds: [e] });
 }
@@ -63,7 +66,9 @@ async function registerDismissal(client, guild, userId, member, before, who, off
     await setGangNick(member, false, reason);
   }
   if (db.removeAbsent(userId)) updateAfwezigPanel(client).catch(() => {});
-  const e = embed('📤 Ontslagen', `**Speler:** <@${userId}>\n**Vorige rang:** ${rankName(before)}\n**Door:** Automatisch (bot)\n**Reden:** ${reason}\n**Verwijderde rollen:** ${roleNames(guild, before)}\n**Rollen aangepast door:** ${who}`);
+  const vertrokken = member?.user || await client.users.fetch(userId).catch(() => null);
+  const e = stijl(embed('❌ Ontslagen', `<@${userId}> hoort niet meer bij de familie.`, config.color), 'ontslagen', { thumb: avatar(vertrokken) })
+    .addFields(veld('Lid', `<@${userId}>`), veld('Was', `\`${rankName(before)}\``), veld('Ontslagen door', who === 'onbekend' ? 'Automatisch (bot)' : who), citaat('Reden', reason));
   if (member) await dm(member.user, e);
   await sendToChannel(client, 'ontslagen', { embeds: [e] });
 }
