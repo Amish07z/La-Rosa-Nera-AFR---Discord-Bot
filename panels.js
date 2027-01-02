@@ -313,13 +313,13 @@ function bepaalStatus(count, max) {
 }
 async function buildStatus(guild) {
   const count = await gangCount(guild);
-  const max = db.data.maxMembers;
+  const max = db.data.maxMembers || STANDAARD_MAX;
   const key = bepaalStatus(count, max);
   const s = STATUSSEN[key];
   const lijst = Object.entries(STATUSSEN).map(([k, v]) => (k === key ? `${v.icon} **${v.naam}** — ${v.uitleg}` : `${v.icon} ${v.naam} — ${v.uitleg}`)).join('\n');
   const d = `**Huidige status**\n${s.icon} **${s.naam}**\n\n`
-    + `**Gangleden:** ${count}${max > 0 ? ` / ${max}` : ''} leden\n`
-    + `**Vrije plekken:** ${max > 0 ? Math.max(0, max - count) : 'onbeperkt'}\n\n`
+    + `**Gangleden:** ${Math.min(count, max)}/${max} leden\n`
+    + `**Vrije plekken:** ${Math.max(0, max - count)}\n\n`
     + `**Statussen**\n${lijst}`;
   return embed('📝 Sollicitatie Status', d, config.logColor);
 }
@@ -329,22 +329,38 @@ async function updateStatusPanel(client, guild, fallback = null) {
 }
 
 // ================= MAXIMUM AANTAL LEDEN (lead-chat) =================
-// 1 vast embed in lead-chat dat zichzelf bijwerkt. Aannemen wordt NOOIT geblokkeerd: zitten we boven het maximum (/editmax), dan staat hier de waarschuwing.
+// Zitten we boven het maximum, dan komt er een waarschuwing in lead-chat: maximaal 1x per 24 uur een NIEUW bericht.
+// Oude waarschuwingen worden nooit bewerkt of verwijderd. Aannemen wordt niet geblokkeerd.
+const STANDAARD_MAX = 25; // gebruikt zolang er met /editmax niets anders is ingesteld
+const WAARSCHUWING_OM = 24 * 60 * 60 * 1000;
+const WAARSCHUWING_TITEL = '🚨 Teveel gangleden';
 function buildMaxPanel(count, max) {
-  const TITLE = 'Maximum aantal leden';
-  if (!(max > 0)) return embed(`👥 ${TITLE}`, `**Gangleden:** ${count}\n\nEr is geen maximum ingesteld. Stel er een in met \`/editmax\`.`, config.logColor);
-  if (count > max) {
-    return embed(`🚨 ${TITLE} overschreden`,
-      `**Gangleden:** ${count} / ${max}\n**Boven het maximum:** ${count - max}\n\n⚠️ We zitten **boven het maximum aantal leden**. Aannemen via de bot blijft gewoon mogelijk, maar de gang is nu groter dan afgesproken.\n\n**Wat nu?**\n› Laat het aantal weer zakken tot ${max}, of\n› verhoog het maximum bewust met \`/editmax\`.`, config.color);
-  }
-  if (count === max) return embed(`🟠 ${TITLE} bereikt`, `**Gangleden:** ${count} / ${max}\n**Vrije plekken:** 0\n\nDe gang zit precies op het maximum. Nieuwe aannames zijn nog steeds mogelijk, maar brengen ons boven het maximum en geven dan hier een waarschuwing.`, config.logColor);
-  return embed(`✅ ${TITLE}`, `**Gangleden:** ${count} / ${max}\n**Vrije plekken:** ${max - count}\n\nWe zitten binnen het maximum aantal leden.`, config.logColor);
+  return embed(WAARSCHUWING_TITEL,
+    `**Gangleden:** ${count} / ${max}\n**Teveel:** ${count - max}\n\n⚠️ We hebben **teveel leden**. Breng het aantal terug naar ${max}.\n\nDeze melding wordt elke 24 uur herhaald zolang we boven het maximum zitten.`, config.color);
 }
-async function updateMaxPanel(client, guild) {
-  const want = await getChannel(client, config.channels.leadChat);
-  if (!want) return null;
-  const count = await gangCount(guild);
-  return upsertPanel(client, 'maxleden', { want, adopt: (m) => m.embeds.some((e) => /Maximum aantal leden/i.test(e.title || '')) }, { embeds: [buildMaxPanel(count, db.data.maxMembers)] });
+function updateMaxPanel(client, guild) {
+  return serial('maxwaarschuwing', async () => {
+    const want = await getChannel(client, config.channels.leadChat);
+    if (!want) return null;
+    // Het oude meebewegende paneel opruimen
+    const oud = db.data.panels.maxleden;
+    if (oud) {
+      delete db.data.panels.maxleden; db.save();
+      const m = await want.messages.fetch(oud.messageId).catch(() => null);
+      if (m) await m.delete().catch(() => {});
+    }
+    const count = await gangCount(guild);
+    const max = db.data.maxMembers || STANDAARD_MAX;
+    if (count <= max) return null;
+    if (Date.now() - (db.data.maxWarnAt || 0) < WAARSCHUWING_OM) return null;
+    // Vangnet na een herstart zonder data.json: staat er al een recente waarschuwing?
+    const recent = await want.messages.fetch({ limit: 100 }).catch(() => null);
+    const vorige = recent?.find((m) => m.author.id === client.user.id && Date.now() - m.createdTimestamp < WAARSCHUWING_OM && m.embeds.some((e) => e.title === WAARSCHUWING_TITEL));
+    if (vorige) { db.data.maxWarnAt = vorige.createdTimestamp; db.save(); return null; }
+    await want.send({ embeds: [buildMaxPanel(count, max)] });
+    db.data.maxWarnAt = Date.now(); db.save();
+    return { created: true };
+  });
 }
 
 // ================= WELKOM =================
@@ -412,8 +428,7 @@ const OVERZICHT = [
     ['/demote <stappen> <user> <reden>', 'Demoveer een lid'],
     ['/aangenomen <user> <rang> <reden>', 'Neem een nieuw lid aan'],
     ['/ontslagen <user> <reden>', 'Ontsla een lid'],
-    ['/overzicht', 'Plaats een compact overzicht van alle kader-stemmen per lid (voor de promo-ronde)'],
-    ['/poll [lid]', 'Plaats in lead-polls een klein embedje per ganglid; het kader stemt met ✅ promo, ❌ demo of ➖ neutraal'],
+    ['/poll', 'Plaats de kader-stemming (1 bericht met keuzemenu) in lead-polls'],
     ['/warn <nummer> <user> <reden>', 'Geef een waarschuwing'],
     ['/removewarn <speler> <nummer> <reden>', 'Trek een waarschuwing in (kies uit de lijst)'],
     ['/blacklist <user> <reden> [duur]', 'Blacklist een gebruiker'],

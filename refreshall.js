@@ -28,7 +28,7 @@ function jobs(client, guild, fallback) {
     ['gangregels', '📋 Gang-regels', has('gangregels', 'gangregels'), () => panels.postGangregels(client)],
     ['commands', '📚 Commands-overzicht', has('commands', 'commands'), () => panels.postOverzicht(client)],
     ['tickets', '🎫 Ticketpaneel + regels-accepteren', true, async () => { await require('./autopanels').run(client); const v = require('./verify'); if (v.CFG.channelId) await v.ensurePanel(client); }],
-    ['polls', '🗳️ Kader-polls + overzicht', !!config.channels.leadPolls, () => require('./leadpoll').refreshAllPolls(client, guild)],
+    ['polls', '🗳️ Kader-stemming', !!config.channels.leadPolls, () => require('./leadpoll').refreshAllPolls(client, guild)],
   ];
 }
 

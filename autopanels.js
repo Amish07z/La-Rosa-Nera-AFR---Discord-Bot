@@ -34,6 +34,8 @@ async function ensure(client, key, channelId, adopt, payload) {
 async function run(client) {
   const guild = client.guilds.cache.get(config.guildId);
   await panels.removeOldGangregels(client).catch(() => {});
+  // Waarschuwing teveel leden (deze ronde draait elke 10 min, de waarschuwing zelf max. 1x per 24 uur)
+  if (guild) await panels.updateMaxPanel(client, guild).catch((e) => console.error('❌ Ledenwaarschuwing mislukt:', e.message));
   const jobs = [
     ['regels', config.channels.regels, (m) => m.embeds.some((e) => /Nera Regels|Onderwereld Regels/i.test(e.title || '')), () => ({ embeds: panels.buildRegels() })],
     ['commands', config.channels.commands, (m) => m.embeds.some((e) => /Bot Commands Overzicht/i.test(e.title || '')), () => ({ embeds: [panels.buildOverzicht(client)] })],
