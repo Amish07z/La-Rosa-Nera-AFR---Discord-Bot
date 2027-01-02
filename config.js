@@ -250,11 +250,11 @@ module.exports = {
   // Ticket-categorieën in het dropdown-menu. categoryId = categorie waarin de tickets van dit type komen.
   ticketTypes: [
     { key: 'sollicitatie', label: 'Sollicitatie', description: 'Solliciteer bij La Rosa Nera', emoji: '📝', categoryId: '', form: true }, // categoryId = ID van de categorie waarin sollicitatie-tickets komen (leeg = geen categorie)
-    { key: 'wapendeal', label: 'Wapendeal', description: 'Alleen voor La Rosa Nera-leden', emoji: '📦', categoryId: '1585367263890898964', roleId: '1582126144566730904', deal: true, intro: 'Vul hieronder in **wat je hebt gegeven**. De leiding vult in wat je **terugkreeg**, daarna bevestig jij of het klopt.\nHeb je screenshots? Upload ze in dit ticket.' },
     { key: 'partner', label: 'Partner', description: 'Vraag een partnership aan', emoji: '🤝', categoryId: '' }, // categorie voor partner-tickets
     { key: 'drugs', label: 'Drugs in/verkoop', description: 'Drugs kopen of verkopen aan La Rosa Nera', emoji: '💊', categoryId: '', teamRoleIds: ['1586394477159911536'], /* 🌱︱Drugs Team */ intro: 'Wil je drugs **kopen** of **verkopen**? Laat hieronder weten:\n> • In- of verkoop\n> • Welke drugs en hoeveel\n> • Jouw prijs / budget\n> • Wanneer en waar jullie kunnen afspreken\n\nEen lid van de leiding pakt dit zo snel mogelijk op.' },
     { key: 'wapens', label: 'Wapens/ammo in/verkoop', description: 'Wapens of ammo kopen of verkopen', emoji: '🔫', categoryId: '', teamRoleIds: ['1586394572370747583'], /* 🔫︱Munitie Team */ intro: 'Wil je wapens of ammo **kopen** of **verkopen**? Laat hieronder weten:\n> • In- of verkoop\n> • Welk wapen / welke ammo en hoeveel\n> • Jouw prijs / budget\n> • Wanneer en waar jullie kunnen afspreken\n\nEen lid van de leiding pakt dit zo snel mogelijk op.' },
     { key: 'overig', label: 'Overige tickets', description: 'Alle vragen die niet in de andere categorieën vallen', emoji: '❓', categoryId: '' },
+    { key: 'wapendeal', label: 'OWC-wapendeal', description: 'Alleen voor La Rosa Nera-leden', emoji: '📦', categoryId: '1585367263890898964', roleId: '1582126144566730904', deal: true, intro: 'Vul hieronder in **wat je hebt gegeven**. De leiding vult in wat je **terugkreeg**, daarna bevestig jij of het klopt.\nHeb je screenshots? Upload ze in dit ticket.' },
   ],
 
   // FiveM server (optioneel, voor /serverstatus). Bijv: 'http://123.45.67.89:30120'
