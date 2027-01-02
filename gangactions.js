@@ -1,6 +1,7 @@
 // Automatische gang-acties zonder slash-command: auto-demote en auto-kick (ontslag) na een warn.
 // Gebruikt door modactions.js (doWarn). Zelfde regels als /demote en /ontslagen (rollen, Lead-rol, Ontslagen-rol, bijnaam,
 // ontslaghistorie, ledenlijst), maar dan namens de bot.
+const { stijl, metBanner, veld, citaat, avatar } = require('./stijl');
 const config = require('./config');
 const db = require('./db');
 const { embed, dm, canManageRole, setGangNick, sendToChannel, isDismissedMember } = require('./utils');
@@ -150,7 +151,8 @@ async function autoDismiss(client, guild, member, cur, { reden, fallbackChannel,
   await setGangNick(member, false, why);
   if (db.removeAbsent(member.id)) updateAfwezigPanel(client).catch(() => {});
 
-  const e = embed('📤 Ontslagen', `**Speler:** ${member} (\`${member.user.username}\`)\n**Vorige rang:** ${vorigeRang}\n**Door:** ${door}\n**Reden:** ${reden}\n**Verwijderde rollen:** ${roles.map((r) => r.name).join(', ') || 'geen'}`);
+  const e = stijl(embed('❌ Ontslagen', `${member} hoort niet meer bij de familie.`, config.color), 'ontslagen', { thumb: avatar(member.user) })
+    .addFields(veld('Lid', member), veld('Was', `\`${vorigeRang}\``), veld('Ontslagen door', door), citaat('Reden', reden));
   await dm(member.user, e);
   await post(client, ['ontslagen'], { embeds: [e] }, fallbackChannel);
 

@@ -1,4 +1,5 @@
 const { SlashCommandBuilder } = require('discord.js');
+const { stijl, metBanner, veld, citaat, avatar } = require('../stijl');
 const config = require('../config');
 const db = require('../db');
 const { sendToChannel, E, embed, logAction, dm, outranks, canManageRole, addZicht, addZichtPrive, vis, getTimedOut, fmtLeft, idFromInput } = require('../utils');
@@ -16,7 +17,7 @@ async function replyResult(i, client, key, work) {
   const res = await work();
   if (res.error) return i.editReply({ content: res.error });
   if (config.channels[key]) cleanOverviewChannel(client, config.channels[key], key).catch(() => {});
-  return i.editReply({ content: '✅ Gelukt. Het overzicht is bijgewerkt.', embeds: [res.embed] });
+  return i.editReply(metBanner({ content: '✅ Gelukt. Het overzicht is bijgewerkt.', embeds: [res.embed] }));
 }
 
 // ---------- /warn <nummer> <user> <reden> ----------

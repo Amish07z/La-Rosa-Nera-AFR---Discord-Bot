@@ -1,5 +1,6 @@
 // Vaste berichten van de bot: porto, regels, commands-overzicht, ledenlijst.
 // Ze worden gemaakt met een commando en daarna BEWERKT (niet opnieuw geplaatst), zoals de "(bewerkt)" in het porto-kanaal.
+const { stijl, metBanner, veld, citaat, avatar } = require('./stijl');
 const config = require('./config');
 const db = require('./db');
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder } = require('discord.js');
@@ -23,6 +24,7 @@ function upsertPanel(client, key, opts, payload) { return serial(`panel:${key}`,
 async function upsertPanelNow(client, key, { want = null, fallback = null, adopt = null }, payload) {
   const ref = db.data.panels[key];
   const hash = hashPayload(payload);
+  payload = metBanner(payload, true); // banner-afbeeldingen meesturen
   if (ref && (!want || want.id === ref.channelId)) {
     const ch = await getChannel(client, ref.channelId);
     if (ch && sentHash.get(key) === hash && sentHash.get(`${key}:msg`) === ref.messageId) return { msg: { id: ref.messageId, channelId: ref.channelId }, created: false, unchanged: true };
@@ -75,7 +77,7 @@ const blok = (titel, regels) => ({
 });
 
 function buildRegels() {
-  return [embed('📜 La Rosa Nera Regels',
+  return [stijl(embed('📜 La Rosa Nera Regels',
     `<@&${config.gangRoleId}>\n\nWord je aangenomen op proef, dan ga je akkoord met alle onderstaande regels en houd je je hieraan. Doe je dat niet, dan heeft dit negatieve gevolgen.`, config.logColor)
     .addFields(
       blok('📌 Algemeen', [
@@ -115,7 +117,7 @@ function buildRegels() {
         'Ruzie met iemand binnen de gang? Maak een **ticket** aan. De leiding kijkt ernaar en geeft sancties (rol maakt niet uit).',
         'Bij overtreding van een regel kan een sanctie volgen, van mondelinge waarschuwing tot kick, afhankelijk van de situatie. Meestal word je ingame opgespoord en vermoord.',
       ]),
-    )];
+    ), 'regels')];
 }
 async function postRegels(client) {
   const want = await getChannel(client, config.channels.regels);
@@ -171,16 +173,22 @@ function serial(key, fn) {
 }
 const clip = (t, n) => { t = String(t ?? ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 
+// Meerdere pagina's: naam bovenaan de eerste, banner onderaan de laatste
+function metKop(pages, type) {
+  pages[0].setAuthor({ name: 'La Rosa Nera', iconURL: 'attachment://lrn-logo.png' });
+  const laatste = stijl(pages[pages.length - 1], type, { kop: false });
+  return laatste && pages;
+}
 async function buildBlacklist(client) {
   const list = db.getBlacklist();
   const blocks = [];
   for (const b of list) {
     const name = b.tag || (await client.users.fetch(b.userId).then((u) => u.username).catch(() => null)) || b.userId;
-    blocks.push(`🚫 **${name}** (<@${b.userId}>)\n➤ Verloopt: ${verloopt(b.until)}\n➤ Reden: ${clip(b.reason, 300)}`);
+    blocks.push(`🚫 <@${b.userId}> • **${name}**\nVerloopt: **${verloopt(b.until)}**\n> ${clip(b.reason, 300).replace(/\n/g, '\n> ')}`);
   }
-  const head = `**Totaal:** ${list.length} geblacklist`;
-  if (!blocks.length) return [embed('🚫 La Rosa Nera Blacklist', `${head}\n\nMomenteel staat er niemand op de blacklist.`, config.logColor)];
-  return pageEmbeds('🚫 La Rosa Nera Blacklist', head, blocks);
+  const head = `**Totaal:** \`${list.length}\` geblacklist`;
+  if (!blocks.length) return [stijl(embed('🚫 La Rosa Nera Blacklist', `${head}\n\nMomenteel staat er niemand op de blacklist.`, config.color), 'blacklist')];
+  return metKop(pageEmbeds('🚫 La Rosa Nera Blacklist', head, blocks), 'blacklist');
 }
 // Knoppen onder het blacklist-overzicht: alleen Kader / Caporegime Jefe+ (wordt in de handler gecontroleerd)
 const blacklistComponents = () => [new ActionRowBuilder().addComponents(
@@ -218,13 +226,13 @@ async function buildWarns(client) {
   const blocks = [];
   for (const [n, u] of users.entries()) {
     const name = names[n];
-    const lines = u.warns.map((w) => `➤ **Warn ${w.nummer}** • <t:${Math.floor(w.date / 1000)}:d> • door <@${w.modId}>\n⠀⠀Reden: ${clip(w.reason, 150)}`);
-    blocks.push(`⚠️ **${name}** (<@${u.userId}>) • **${u.warns.length}/${config.maxWarns} warns**\n${lines.join('\n')}`);
+    const lines = u.warns.map((w) => `\`Warn ${w.nummer}\` <t:${Math.floor(w.date / 1000)}:d> • door <@${w.modId}>\n> ${clip(w.reason, 150).replace(/\n/g, '\n> ')}`);
+    blocks.push(`⚠️ <@${u.userId}> • **${name}** • \`${u.warns.length}/${config.maxWarns}\`\n${lines.join('\n')}`);
   }
   const total = users.reduce((n, u) => n + u.warns.length, 0);
   const head = `**Totaal:** ${users.length} ${users.length === 1 ? 'gewarnd lid' : 'gewarnde leden'} • ${total} actieve warn${total === 1 ? '' : 's'}`;
-  if (!blocks.length) return [embed('⚠️ La Rosa Nera Warns', `${head}\n\nMomenteel heeft niemand een actieve warn.`, config.logColor)];
-  return pageEmbeds('⚠️ La Rosa Nera Warns', head, blocks);
+  if (!blocks.length) return [stijl(embed('⚠️ La Rosa Nera Warns', `${head}\n\nMomenteel heeft niemand een actieve warn.`, config.color), 'warn')];
+  return metKop(pageEmbeds('⚠️ La Rosa Nera Warns', head, blocks), 'warn');
 }
 const warnComponents = () => [new ActionRowBuilder().addComponents(
   new ButtonBuilder().setCustomId('wp_add').setLabel('Warn geven').setEmoji('⚠️').setStyle(ButtonStyle.Danger),

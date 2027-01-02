@@ -25,7 +25,7 @@ const DEFAULTS = {
   events: {
     create: false,          // ELK nieuw bericht loggen (erg druk, standaard uit)
     delete: true, bulkDelete: true, edit: true, pin: true,
-    reactions: true, voice: true, members: true, bans: true, // voice = alleen server-mute/deaf, slepen, disconnecten door een ander
+    reactions: false, voice: true, members: true, bans: true, // voice = alleen server-mute/deaf, slepen, disconnecten door een ander
     server: true,           // serverinstellingen: naam, icoon, banner, rollen, kanalen, emoji's & stickers + wie het deed
   },
 };
@@ -320,6 +320,8 @@ function init(client) {
       guild ? findDeleter(guild, s?.au?.id, channelId) : { executor: null, noAudit: true },
       s?.att?.length && opts().saveAttachments ? rescue(s.att) : [],
     ]);
+    // Zelf verwijderd (Discord zet dat niet in de audit log): niet loggen
+    if (!noAudit && (!executor || executor.id === s?.au?.id)) return;
 
     const e = authorBlock(new EmbedBuilder(), s, 'Onbekende auteur (bericht stond niet in de cache)')
       .setColor(COLORS.delete).setTitle('🗑️ Bericht verwijderd')

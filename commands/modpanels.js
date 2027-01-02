@@ -2,6 +2,7 @@
 // Flow warn geven:      knop -> speler kiezen -> formulier (nummer + reden)
 // Flow warn intrekken:  knop -> gewarnde speler kiezen -> (welke warn) -> formulier (reden)
 // Flow blacklist:       knop -> speler kiezen -> formulier (reden + dagen)  |  knop -> speler kiezen = direct van de lijst
+const { stijl, metBanner, veld, citaat, avatar } = require('../stijl');
 const {
   ActionRowBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, UserSelectMenuBuilder, StringSelectMenuBuilder,
 } = require('discord.js');
@@ -57,7 +58,7 @@ components.push({
     const reden = i.fields.getTextInputValue('reden').trim();
     await i.deferReply({ flags: E });
     const res = await doWarn(i, client, { user, nummer, reden });
-    return i.editReply(res.error ? { content: res.error } : { content: `✅ **Warn ${res.w.nummer}** gegeven aan ${user}. Het overzicht is bijgewerkt.`, embeds: [res.embed] });
+    return i.editReply(metBanner(res.error ? { content: res.error } : { content: `✅ **Warn ${res.w.nummer}** gegeven aan ${user}. Het overzicht is bijgewerkt.`, embeds: [res.embed] }));
   },
 });
 
@@ -107,7 +108,7 @@ components.push({
     const reden = i.fields.getTextInputValue('reden').trim();
     await i.deferReply({ flags: E });
     const res = await doRemoveWarn(i, client, { userId, nummer: Number(nummer), reden });
-    return i.editReply(res.error ? { content: res.error } : { content: `✅ **Warn ${nummer}** van <@${userId}> ingetrokken. Het overzicht is bijgewerkt.`, embeds: [res.embed] });
+    return i.editReply(metBanner(res.error ? { content: res.error } : { content: `✅ **Warn ${nummer}** van <@${userId}> ingetrokken. Het overzicht is bijgewerkt.`, embeds: [res.embed] }));
   },
 });
 

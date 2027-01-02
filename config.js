@@ -206,7 +206,7 @@ module.exports = {
     detectEdits: true,     // ook melden als iemand een tag uit een bericht weghaalt via bewerken
     maxAgeMinutes: 30,     // alleen berichten die binnen X minuten na versturen zijn verwijderd/bewerkt
     ignoreBots: true,
-    logToChannel: true,    // ook een melding in het logs-kanaal
+    logToChannel: false,    // ook een melding in het logs-kanaal
   },
 
   // ===== MESSAGE LOGS (messagelog.js) =====
@@ -222,7 +222,7 @@ module.exports = {
     events: {
       create: false,         // elk nieuw bericht loggen (erg druk) - standaard uit
       delete: true, bulkDelete: true, edit: true, pin: true,
-      reactions: true, voice: true, members: true, bans: true,
+      reactions: false, voice: true, members: true, bans: true,
       server: true,          // serverinstellingen: naam, icoon, banner, rollen, kanalen, emoji's & stickers + wie het deed
     },
   },

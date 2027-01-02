@@ -1,4 +1,5 @@
 const { SlashCommandBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { stijl, metBanner, veld, citaat, avatar } = require('../stijl');
 const config = require('../config');
 const db = require('../db');
 const { E, embed, announce, dm, canManageRole, logAction, setGangNick, addZicht, addZichtPrive, vis, hasLevel, isFullAccess, sendToChannel } = require('../utils');
@@ -126,7 +127,8 @@ commands.push({
     db.setHired(user.id, { date: Date.now(), by: i.user.id, rank: rank.name });
     const nickOk = await setGangNick(m, true, `Aangenomen door ${i.user.tag}`);
     const waarschuwingOntslag = eerdereOntslag ? `\n\n⚠️ **LET OP — EERDER ONTSLAGEN**\nDit lid is eerder ontslagen op <t:${Math.floor(eerdereOntslag.date / 1000)}:F> door <@${eerdereOntslag.by}>.\n**Reden destijds:** ${eerdereOntslag.reason}` : '';
-    const e = embed('🌹 Welkom bij La Rosa Nera!', `Gefeliciteerd ${user}, je bent aangenomen!\n\n**Rang:** ${rank}${leadText(lc)}\n**Aangenomen door:** ${i.user}\n**Reden:** ${opm}${waarschuwingOntslag}`, config.logColor);
+    const e = stijl(embed('✅ Aangenomen', `Welkom bij de familie, ${user}! 🌹${leadText(lc)}${waarschuwingOntslag}`, config.logColor), 'aangenomen', { thumb: avatar(user) })
+      .addFields(veld('Lid', user), veld('Rang', rank), veld('Aangenomen door', i.user), citaat('Reden', opm));
     await dm(user, e);
     await announce(i, client, 'aangenomen', e, `${user}`);
     if (bovenMax) i.followUp({ content: `⚠️ Let op: met deze aanname zit de gang boven het maximum (**${max}**). De aanname is gewoon doorgegaan; de leiding ziet de waarschuwing in lead-chat.`, flags: E }).catch(() => {});
@@ -164,7 +166,8 @@ commands.push({
     const gewisteWarns = await clearWarnsOnDismissal(client, i.guild, user.id, `Ontslagen door ${i.user.tag}: warns gewist`).catch(() => 0);
     await ensureInwoner(i, m, 'Ontslagen: terug naar Inwoner');
     const nickOk = await setGangNick(m, false, `Ontslagen door ${i.user.tag}`);
-    const e = embed('📤 Ontslagen', `**Speler:** ${user}\n**Vorige rang:** ${cur !== -1 ? ranks[cur].name : 'geen'}\n**Door:** ${i.user}\n**Reden:** ${reden}\n**Verwijderde rollen:** ${roles.map((r) => r.name).join(', ')}`);
+    const e = stijl(embed('❌ Ontslagen', `${user} hoort niet meer bij de familie.`, config.color), 'ontslagen', { thumb: avatar(user) })
+      .addFields(veld('Lid', user), veld('Was', `\`${cur !== -1 ? ranks[cur].name : 'geen'}\``), veld('Ontslagen door', i.user), citaat('Reden', reden));
     await dm(user, e);
     await announce(i, client, 'ontslagen', e);
     if (!nickOk) i.followUp({ content: `⚠️ De bijnaam van ${user} kon niet worden aangepast (bot-rol te laag, of de bot mist de permissie *Bijnamen beheren*). Haal \`${config.namePrefix.trim()}\` handmatig weg.`, flags: E }).catch(() => {});

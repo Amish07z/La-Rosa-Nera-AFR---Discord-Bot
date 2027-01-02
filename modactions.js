@@ -1,5 +1,6 @@
 // Gedeelde warn- en blacklist-acties: gebruikt door de slash-commands (commands/moderation.js) én de knoppen onder de overzicht-embeds (commands/modpanels.js).
 // Elke actie werkt ook meteen het overzicht-embed bij en (bij warns) de Warn 1 / Warn 2-rollen.
+const { stijl, metBanner, veld, citaat, avatar } = require('./stijl');
 const config = require('./config');
 const db = require('./db');
 const { embed, dm, outranks, canManageRole, logAction, sendToChannel, isDismissedMember } = require('./utils');
@@ -45,7 +46,8 @@ async function doWarn(i, client, { user, nummer, reden }) {
   const w = db.addWarn({ userId: user.id, modId: i.user.id, reason: reden, nummer, tag: user.username });
   const total = db.getWarns(user.id).length;
   const roles = await syncWarnRoles(i.guild, user.id, { reason: `Warn ${nummer} door ${i.user.tag}` });
-  const dmOk = await dm(user, embed('⚠️ Je hebt een waarschuwing ontvangen', `**Server:** ${config.serverName}\n**Reden:** ${reden}\n**Warn ${w.nummer}** • Totaal: **${total}**`));
+  const dmOk = await dm(user, stijl(embed('⚠️ Je hebt een waarschuwing ontvangen', null, config.color), 'warn', { thumb: avatar(user) })
+    .addFields(veld('Warn', `\`${w.nummer}/${config.maxWarns}\``), veld('Totaal', `\`${total}\``), citaat('Reden', reden)));
   // Geen losse embed per warn: het overzicht in het warn-kanaal (1 embed) wordt bijgewerkt
   updateWarnPanel(client, i.channel).catch((e) => console.error('Warn-overzicht bijwerken mislukt:', e.message));
   // Gangwarn-gevolg: warn 2 = automatisch demote (laagste rang = kick), warn 3 = automatisch kick (zie config.autoWarn)
@@ -53,7 +55,8 @@ async function doWarn(i, client, { user, nummer, reden }) {
   try { auto = await applyWarnConsequence(client, i.guild, member, { nummer: w.nummer, reden, modId: i.user.id, fallbackChannel: i.channelId === config.channels.warns ? null : i.channel }); }
   catch (err) { console.error('Automatisch warn-gevolg mislukt:', err); auto = { ok: false, text: `\n\n⚠️ Automatische actie mislukt: ${err.message}` }; }
   if (auto?.demoted) { w.demoted = auto.demoted; db.save(); } // nodig om bij intrekken terug te promoveren
-  const e = embed('⚠️ Waarschuwing gegeven', `**Speler:** ${user} (${user.tag})\n**Door:** ${i.user}\n**Reden:** ${reden}\n**Warn:** ${w.nummer}\n**Totaal warns:** ${total}${dmOk ? '' : '\n*(DM kon niet worden verstuurd)*'}${roles.ok ? '' : ROLE_NOTE}${auto?.text || ''}`);
+  const e = stijl(embed('⚠️ Waarschuwing gegeven', `${user} heeft een waarschuwing gekregen.${dmOk ? '' : '\n*(DM kon niet worden verstuurd)*'}${roles.ok ? '' : ROLE_NOTE}${auto?.text || ''}`, config.color), 'warn', { thumb: avatar(user) })
+    .addFields(veld('Lid', user), veld('Warn', `\`${w.nummer}/${config.maxWarns}\``), veld('Door', i.user), citaat('Reden', reden));
   logAction(client, i, '⚠️ Waarschuwing', `${user} kreeg **warn ${w.nummer}**.\nReden: ${reden}${auto?.text ? `\n${auto.text.trim().replace(/\*\*/g, '')}` : ''}`);
   return { embed: e, w, total };
 }
@@ -88,7 +91,8 @@ async function doBlacklist(i, client, { user, reden, dagen }) {
     if (m && role && canManageRole(i.guild, role)) await m.roles.add(role, `Blacklist: ${reden}`).catch(() => { roleNote = '\n*(Blacklist-rol kon niet gegeven worden)*'; });
     else roleNote = '\n*(Blacklist-rol kon niet gegeven worden)*';
   }
-  const dmOk = await dm(user, embed('⛔ Je staat op de blacklist', `**Server:** ${config.serverName}\n**Duur:** ${dagen ? `${dagen} dag(en)` : 'permanent'}\n**Reden:** ${reden}`));
+  const dmOk = await dm(user, stijl(embed('⛔ Je staat op de blacklist', null, config.color), 'blacklist', { thumb: avatar(user) })
+    .addFields(veld('Duur', dagen ? `\`${dagen} dag(en)\`` : '`permanent`'), citaat('Reden', reden)));
   // Geen losse embed per blacklist: de lijst in het blacklist-kanaal (1 embed) wordt bijgewerkt
   let panelNote = '';
   try {

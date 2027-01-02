@@ -1,5 +1,6 @@
 const { Events, SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder,
   ModalBuilder, TextInputBuilder, TextInputStyle, ChannelType, PermissionFlagsBits, OverwriteType, } = require('discord.js');
+const { stijl, metBanner, veld, citaat, avatar } = require('../stijl');
 const config = require('../config');
 const db = require('../db');
 const { E, hasLevel, embed, dm, logAction, setGangNick, canManageRole, sendToChannel } = require('../utils');
@@ -317,9 +318,10 @@ components.push({
     await i.message.edit({ embeds: [reviewedEmbed(i.message, config.logColor, `✅ Aangenomen door ${i.user}`)], components: [reviewButtons(true)] });
 
     const waarschuwingOntslag = eerdereOntslag ? `\n\n⚠️ **LET OP — EERDER ONTSLAGEN**\nDit lid is eerder ontslagen op <t:${Math.floor(eerdereOntslag.date / 1000)}:F> door <@${eerdereOntslag.by}>.\n**Reden destijds:** ${eerdereOntslag.reason}` : '';
-    const e = embed('🌹 Welkom bij La Rosa Nera!', `Gefeliciteerd ${m}, je bent aangenomen!\n\n**Rang:** ${rank}\n**Aangenomen door:** ${i.user}${waarschuwingOntslag}`, config.logColor);
+    const e = stijl(embed('✅ Aangenomen', `Welkom bij de familie, ${m}! 🌹${waarschuwingOntslag}`, config.logColor), 'aangenomen', { thumb: avatar(m.user) })
+      .addFields(veld('Lid', m), veld('Rang', rank), veld('Aangenomen door', i.user));
     await dm(m.user, e);
-    await i.channel.send({ content: `${m}`, embeds: [e] });
+    await i.channel.send(metBanner({ content: `${m}`, embeds: [e] }));
     await sendToChannel(client, 'aangenomen', { content: `${m}`, embeds: [e] });
     if (bovenMax) warn(`⚠️ Let op: met deze aanname zit de gang boven het maximum (**${max}**). De aanname is gewoon doorgegaan; de leiding ziet de waarschuwing in lead-chat.`);
     if (!nickOk) warn(`⚠️ De bijnaam van ${m} kon niet worden aangepast. Zet hem handmatig op \`${config.namePrefix}naam\`.`);
