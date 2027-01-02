@@ -14,6 +14,13 @@ const G = config.logColor; // zwart/rode stijl van La Rosa Nera
 
 // Leiding die bij nieuwe tickets/sollicitaties gepingd wordt: Lead-rol (indien ingesteld) + management (El Jefe, Subjefe)
 const leadPing = () => [config.leadRoleId, ...config.managementRoleIds].filter(Boolean).map((id) => `<@&${id}>`).join(' ');
+// Kanaalnaam: emoji's en speciale tekens blijven staan, alleen spaties worden streepjes (max. 100 tekens)
+function channelName(input) {
+  const schoon = String(input).replace(/<a?:(\w+):\d+>/g, '$1').trim().replace(/\s+/g, '-'); // eigen server-emoji kan niet in een kanaalnaam: alleen de naam
+  let out = '';
+  for (const teken of schoon) { if (out.length + teken.length > 100) break; out += teken; }
+  return out;
+}
 const typeOf = (key) => config.ticketTypes.find((t) => t.key === key);
 // Teamrollen per tickettype (bijv. Drugs Team): mogen het ticket zien en erin typen en worden getagd, maar zijn geen ticket-staff
 const TEAM_PERMS = { ViewChannel: true, SendMessages: true, ReadMessageHistory: true, AttachFiles: true, EmbedLinks: true };
@@ -154,7 +161,7 @@ components.push({
       { id: client.user.id, allow: [...allow, P.ManageChannels] },
       ...[...new Set([...staffIds, ...team])].map((id) => ({ id, allow })),
     ];
-    const name = `${type.key}-${i.user.username}`.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 90);
+    const name = channelName(`${type.key}-${i.user.username}`);
     const parent = type.categoryId || config.ticketCategoryId || null;
     const ch = await i.guild.channels.create({
       name, type: ChannelType.GuildText, parent: parent && i.guild.channels.cache.has(parent) ? parent : null,
@@ -462,7 +469,8 @@ commands.push({
     .addStringOption((o) => o.setName('naam').setDescription('Nieuwe naam').setRequired(true).setMaxLength(90)),
   async execute(i) {
     if (!getTicket(i.channel)) return notTicket(i);
-    const naam = i.options.getString('naam').toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 90);
+    const naam = channelName(i.options.getString('naam'));
+    if (!naam) return i.reply({ content: '⛔ Geef een geldige naam op.', flags: E });
     await i.reply({ content: `✏️ Hernoemen naar **${naam}**... (Discord limiet: 2x per 10 min)`, flags: E });
     await i.channel.setName(naam);
   },
